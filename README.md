@@ -31,6 +31,12 @@ Screenshots captured in Vita3K.
 3. Select the VPK in VitaShell, press `X`, and confirm installation.
 4. Open **VitaShelf Launcher** from LiveArea.
 
+## Language / Idioma
+
+In **Settings → Language**, choose **Español** or **English** with the directional pad and `X`, or tap the option; the choice saves automatically. If no language is configured, the app shows a full-screen selector before the library on first launch.
+
+En **Ajustes → Idioma**, elegí **Español** o **English** con la cruceta y `X`, o tocá la opción; el cambio se guarda automáticamente. Si no hay un idioma configurado, la app muestra un selector a pantalla completa antes de la biblioteca en el primer inicio.
+
 ## Setup guides
 
 | I want to… | Guide |

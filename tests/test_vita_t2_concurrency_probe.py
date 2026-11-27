@@ -56,6 +56,7 @@ class T2ConcurrencyProbe(unittest.TestCase):
         #define VP_TEXT 192
         static char last_error[VP_TEXT];
         static pthread_mutex_t last_error_mutex = PTHREAD_MUTEX_INITIALIZER;
+        static const char *vp_tr(const char *value) { return value; }
         /*PARTS*/
         static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
         static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;

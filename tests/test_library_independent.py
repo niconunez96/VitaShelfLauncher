@@ -18,6 +18,7 @@ PREFIX = r"""
 #include "library_preferences.h"
 #include "vita_titles.h"
 #include "ui_presentation.h"
+#include "i18n.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +34,8 @@ static char cached_platform[VP_TEXT];
 static VpPlatformGroup platform_groups[VP_MAX_LIBRARY_GROUPS];
 static size_t platform_group_count, visible_count_cache, visible_indexes[VP_MAX_ITEMS];
 static VpLibraryModal library_modal;
+static bool language_selector_active;
+static int language_selector_option;
 static size_t library_modal_row;
 static unsigned long long library_modal_opened_at;
 static VpLaunchConfig launch_config;
@@ -223,7 +226,8 @@ class LibraryStateTests(unittest.TestCase):
         cls.binary = cls.directory / "library-state"
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
                         "-x", "c", "-", "src/core/vitashelflauncher.c", "src/core/vita_titles.c",
-                        "src/core/library_preferences.c", "src/vita/ui_presentation.c", "-lm", "-o", str(cls.binary)],
+                        "src/core/library_preferences.c", "src/vita/ui_presentation.c", "src/core/i18n.c",
+                    "-lm", "-o", str(cls.binary)],
                        cwd=ROOT, input=PREFIX + functions + shortcuts + download + touch + CASES, text=True, check=True)
 
     @classmethod

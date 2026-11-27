@@ -243,7 +243,9 @@ class VitaRenderLifecycleTests(unittest.TestCase):
         writer = backend_body("static void store_last_error(")
         self.assertIn("pthread_mutex_lock(&last_error_mutex);", writer)
         self.assertIn("pthread_mutex_unlock(&last_error_mutex);", writer)
-        self.assertIn("store_last_error(message);", backend_body("void vp_vita_set_error("))
+        setter = backend_body("void vp_vita_set_error(")
+        self.assertIn("vp_tr(message)", setter)
+        self.assertIn("store_last_error(translated);", setter)
 
         formatter = backend_body("static void set_last_error(")
         self.assertNotIn("snprintf(last_error,", formatter)

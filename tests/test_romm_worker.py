@@ -145,7 +145,7 @@ int main(void) {
             probe.write_text(prefix + adapter + run + worker + finish + poll + cases)
             subprocess.run(shlex.split(os.environ.get("CC", "cc")) + [
                 "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-                "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/vita"), str(ROOT / "src/core/vitashelflauncher.c"),
+                "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/vita"), str(ROOT / "src/core/vitashelflauncher.c"), str(ROOT / "src/core/i18n.c"),
                 str(probe), "-pthread", "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True, cwd=directory)
 

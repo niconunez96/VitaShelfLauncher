@@ -9,6 +9,97 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class SettingsNavigationTests(unittest.TestCase):
+    def test_first_run_gate_persists_choice_and_blocks_other_input(self):
+        source = (ROOT / "src/vita/main.c").read_text()
+
+        def body(signature):
+            start = source.index(signature)
+            return source[start:source.index("\n}", start) + 2]
+
+        prefix = r'''
+#include "vitashelflauncher.h"
+#include "ui_presentation.h"
+#include "integrations.h"
+#include "i18n.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+enum { SCE_CTRL_UP=1, SCE_CTRL_DOWN=2, SCE_CTRL_CROSS=4, SCE_CTRL_START=64,
+       VP_UI_SOUND_NAVIGATION, VP_UI_SOUND_ENTER };
+#define VP_CONFIG_PATH "config.ini"
+static VpApp app;
+static VpRommConfig romm_config;
+static VpHomebrewConfig homebrew_config;
+static VpLaunchConfig launch_config;
+static char steamgrid_api_key[VP_TEXT];
+static char active_theme[VP_TEXT]="default";
+static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
+static bool language_selector_active = true;
+static bool language_selector_error = false;
+static int language_selector_option;
+static bool save_ok=true;
+static int saves,enter_sounds;
+static void vp_ui_audio_play(int sound) { if (sound==VP_UI_SOUND_ENTER) enter_sounds++; }
+static void load_theme_file(VpApp *value,const char *path) { (void)path; value->active_view=VP_VIEW_GRID; }
+static int sceIoRename(const char *from,const char *to) { return rename(from,to); }
+static bool save_romm_config(void) {
+    FILE *file=fopen(VP_CONFIG_PATH ".tmp","w");
+    saves++;
+    if (file==NULL || !save_ok) { if (file) (void)fclose(file); return false; }
+    (void)fprintf(file,"language=%s\n",vp_language_code(vp_language_current()));
+    (void)fclose(file);
+    return sceIoRename(VP_CONFIG_PATH ".tmp",VP_CONFIG_PATH)==0;
+}
+'''
+        suffix = r'''
+int main(void) {
+    FILE *file=fopen(VP_CONFIG_PATH,"w");
+    char saved[4096];
+    size_t length;
+    assert(file);
+    fputs("romm_url=\nromm_token=\nlanguage=zz\n",file);
+    assert(!fclose(file));
+    vp_launch_config_init(&launch_config);
+    vp_language_set(VP_LANG_EN);
+    load_providers(&app);
+    assert(vp_language_current()==VP_LANG_NONE);
+    assert(language_selector_active);
+    assert(language_selector_option==0 && !language_selector_error);
+    assert(handle_language_selector_input(&app,SCE_CTRL_START));
+    assert(language_selector_option==0 && saves==0 && enter_sounds==0);
+    assert(handle_language_selector_input(&app,SCE_CTRL_DOWN));
+    assert(language_selector_option==1);
+    assert(handle_language_selector_input(&app,SCE_CTRL_UP));
+    assert(language_selector_option==0);
+    save_ok=false;
+    assert(handle_language_selector_input(&app,SCE_CTRL_CROSS));
+    assert(language_selector_active && language_selector_error);
+    assert(vp_language_current()==VP_LANG_NONE && saves==1 && enter_sounds==0);
+    save_ok=true;
+    assert(handle_language_selector_input(&app,SCE_CTRL_CROSS));
+    assert(!language_selector_active && !language_selector_error);
+    assert(vp_language_current()==VP_LANG_ES && saves==2 && enter_sounds==1);
+    file=fopen(VP_CONFIG_PATH,"r"); assert(file);
+    length=fread(saved,1,sizeof(saved)-1,file); fclose(file);
+    saved[length]='\0';
+    assert(strstr(saved,"language=es\n"));
+    assert(!handle_language_selector_input(&app,SCE_CTRL_CROSS));
+    assert(saves==2 && enter_sounds==1);
+    puts("First-run language gate, failure retry and persisted choice: PASS");
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="vitashelf-language-gate-") as temporary:
+            probe = pathlib.Path(temporary) / "gate"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
+                 "-x", "c", "-", "src/core/vitashelflauncher.c", "src/vita/ui_presentation.c",
+                 "src/core/i18n.c", "src/core/integrations.c", "-lm", "-o", str(probe)],
+                 cwd=ROOT, input=prefix + body("static void trim(") + body("static void load_providers(")
+                 + body("static bool handle_language_selector_input(")
+                 + suffix, text=True, check=True,
+            )
+            subprocess.run([str(probe)], cwd=temporary, check=True, timeout=5)
+
     def test_integration_input_saves_immediately_and_rolls_back(self):
         source = (ROOT / "src/vita/main.c").read_text()
 
@@ -93,6 +184,7 @@ int main(void) {
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
 #include "integrations.h"
+#include "i18n.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -104,6 +196,8 @@ static VpLaunchConfig launch_config;
 static char steamgrid_api_key[VP_TEXT];
 static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
 static VpApp app;
+static bool language_selector_active = true;
+static bool language_selector_error = false;
 static char active_theme[VP_TEXT]="default";
 static void load_theme_file(VpApp *app,const char *path) { (void)path; app->active_view=VP_VIEW_GRID; }
 static int sceIoMkdir(const char *path,int mode) { (void)path; (void)mode; return 0; }
@@ -119,17 +213,19 @@ int main(void) {
           "image_proxy_url=http://127.0.0.1:2/image\nhomebrew_catalog=http://127.0.0.1:3/catalog\n"
            "steamgriddb_api_key=steamgrid-fixture\nactive_theme=default\nactive_view=list\nlaunch_psx=RETROVITA:pcsx_rearmed\n"
              "launch_rom.42=RETROVITA:app0:/mame2000_libretro.self\n"
-              "tls_debug=1\ntls12=0\nhttp_debug=1\n",file);
+              "tls_debug=1\ntls12=0\nhttp_debug=1\nlanguage=en\n",file);
 
     assert(!fclose(file));
     vp_launch_config_init(&launch_config);
     load_providers(&app);
     assert(romm_config.tls_debug && !romm_config.tls12 && romm_config.http_debug);
+    assert(vp_language_current()==VP_LANG_EN);
     assert(app.active_view==VP_VIEW_LIST); /* user view wins over the theme default */
     assert(ui_preferences.wallpaper==0 && ui_preferences.text_color==VP_UI_TEXT_COLOR_WHITE && ui_preferences.animated);
     assert(vp_ui_preferences_set(&ui_preferences,"ui_wallpaper","violet"));
     assert(vp_ui_preferences_set(&ui_preferences,"ui_text_color","dark"));
     assert(vp_ui_preferences_set(&ui_preferences,"ui_wallpaper_animated","0"));
+    vp_language_set(VP_LANG_ES);
     assert(save_romm_config());
     memset(steamgrid_api_key,0,sizeof(steamgrid_api_key));
     memset(&romm_config,0,sizeof(romm_config));
@@ -138,6 +234,7 @@ int main(void) {
     ui_preferences=(VpUiPreferences)VP_UI_PREFERENCES_DEFAULT;
     app.active_view=VP_VIEW_GRID;
     load_providers(&app);
+    assert(vp_language_current()==VP_LANG_ES && !language_selector_active);
     assert(app.active_view==VP_VIEW_LIST);
     assert(ui_preferences.wallpaper==1 && ui_preferences.text_color==VP_UI_TEXT_COLOR_DARK && !ui_preferences.animated);
     assert(!strcmp(romm_config.token,"test-fixture"));
@@ -159,6 +256,7 @@ int main(void) {
     assert(strstr(saved,"tls_debug=1\n"));
     assert(strstr(saved,"tls12=0\n"));
     assert(strstr(saved,"http_debug=1\n"));
+    assert(strstr(saved,"language=es\n"));
     assert(strstr(saved,"ui_wallpaper=violet\n"));
     assert(strstr(saved,"ui_text_color=dark\n"));
     assert(!symlink("/dev/full",VP_CONFIG_PATH ".tmp"));
@@ -176,9 +274,11 @@ int main(void) {
     assert(romm_config.tls_debug && !romm_config.tls12);
     assert(access(VP_CONFIG_PATH ".bak",F_OK)!=0);
     file=fopen(VP_CONFIG_PATH,"w"); assert(file);
-    fputs("active_theme=default\n",file); assert(!fclose(file));
+    fputs("active_theme=default\nlanguage=zz\n",file); assert(!fclose(file));
+    vp_language_set(VP_LANG_EN);
     load_providers(&app);
     assert(!romm_config.tls_debug && !romm_config.tls12);
+    assert(vp_language_current()==VP_LANG_NONE && language_selector_active);
     for (int debug=0; debug<2; debug++) for (int tls12=0; tls12<2; tls12++) {
         file=fopen(VP_CONFIG_PATH,"w"); assert(file);
         fprintf(file,"tls_debug = %d\ntls12 = %d\n",debug,tls12); assert(!fclose(file));
@@ -205,7 +305,7 @@ int main(void) {
             subprocess.run(
                 ["cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror", "-pedantic",
                  "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c",
-                 "src/vita/ui_presentation.c", "src/core/integrations.c", "-lm", "-o", str(probe)],
+                 "src/vita/ui_presentation.c", "src/core/integrations.c", "src/core/i18n.c", "-lm", "-o", str(probe)],
                 cwd=ROOT, input=prefix + body("static void trim(") + body("static void load_providers(")
                 + body("static bool save_romm_config(") + suffix, text=True, check=True,
             )
@@ -221,8 +321,10 @@ int main(void) {
         prefix = r'''
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
+#include "i18n.h"
 #include <assert.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 enum { SCE_CTRL_UP=1, SCE_CTRL_DOWN=2, SCE_CTRL_CROSS=4, SCE_CTRL_CIRCLE=8,
@@ -252,6 +354,9 @@ static int vp_ui_touch_platform(int x,int y) { return vp_ui_console_motion_touch
 static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
 static bool save_ok=true;
 static int saves;
+static char notice_text[VP_TEXT];
+static bool language_selector_active;
+static int language_selector_option;
 static char romm_pair_code[VP_TEXT];
 static VpRommConnection romm_connection;
 static VpDownloadQueue download_queue;
@@ -264,7 +369,13 @@ static struct {
 static void vp_ui_audio_play(int sound) { (void)sound; }
 static void refresh_catalog_view_cache(VpApp *value) { (void)value; }
 static void request_romm_check(void) { checks++; }
-static void show_notification(VpApp *app, const char *format, ...) { (void)app; (void)format; }
+static void show_notification(VpApp *app, const char *format, ...) {
+    va_list args;
+    (void)app;
+    va_start(args,format);
+    (void)vsnprintf(notice_text,sizeof(notice_text),format,args);
+    va_end(args);
+}
 static const char *sync_job_title(int kind) { (void)kind; return "Sync"; }
 static bool request_user_job(VpApp *app, int kind) {
     (void)app; (void)kind; last_job=kind; return true;
@@ -279,6 +390,13 @@ static void request_romm_pairing(VpApp *app) { (void)app;last_job=VP_JOB_PAIR_AN
 '''
         suffix = r'''
 int main(void) {
+    language_selector_active=true;
+    VpUiRect gate_option=vp_ui_language_option_rect(1);
+    assert(touch_navigation_pressed(gate_option.x+1,gate_option.y+1)==SCE_CTRL_CROSS);
+    assert(language_selector_option==1);
+    assert(touch_navigation_pressed(100,200)==0); /* gate ignores unrelated taps */
+    language_selector_active=false;
+    app.active_screen=VP_SCREEN_SETTINGS;
     handle_settings_input(&app,SCE_CTRL_UP);
     assert(settings_section==VP_SETTINGS_INTEGRATIONS);
     handle_settings_input(&app,SCE_CTRL_CROSS);
@@ -372,6 +490,21 @@ int main(void) {
     handle_settings_input(&app,SCE_CTRL_CIRCLE);
     handle_settings_input(&app,SCE_CTRL_DOWN);
     assert(settings_section==VP_SETTINGS_LANGUAGE);
+    handle_settings_input(&app,SCE_CTRL_CROSS);
+    assert(settings_detail_active && settings_field==0);
+    handle_settings_input(&app,SCE_CTRL_DOWN);
+    assert(settings_field==1);
+    save_ok=false;
+    handle_settings_input(&app,SCE_CTRL_CROSS);
+    assert(vp_language_current()==VP_LANG_NONE && saves==7);
+    assert(strstr(notice_text,"No se pudo guardar el idioma"));
+    save_ok=true;
+    handle_settings_input(&app,SCE_CTRL_CROSS);
+    assert(vp_language_current()==VP_LANG_EN && saves==8);
+    VpUiRect language_option=vp_ui_language_option_rect(0);
+    handle_settings_input(&app,touch_navigation_pressed(language_option.x+1,language_option.y+1));
+    assert(settings_field==0 && vp_language_current()==VP_LANG_ES && saves==9);
+    handle_settings_input(&app,SCE_CTRL_CIRCLE);
     handle_settings_input(&app,SCE_CTRL_DOWN);
     assert(settings_section==VP_SETTINGS_ABOUT);
     handle_settings_input(&app,SCE_CTRL_CROSS);
@@ -477,7 +610,7 @@ int main(void) {
             subprocess.run(
                 ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                  "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c",
-                 "src/vita/ui_presentation.c", "-lm", "-pthread", "-o", str(probe)],
+                  "src/vita/ui_presentation.c", "src/core/i18n.c", "-lm", "-pthread", "-o", str(probe)],
                 cwd=ROOT, input=prefix + handler + touch + suffix, text=True, check=True,
             )
             subprocess.run([str(probe)], check=True, timeout=5)

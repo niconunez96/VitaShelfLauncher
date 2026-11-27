@@ -34,6 +34,7 @@
 #include "integrations.h"
 #include "image_service_auth.h"
 #include "image_service.h"
+#include "i18n.h"
 
 /* vitasdk 2026.08 omits these from SceAppMgrSystemEventType. The ABI values are
  * stable and are declared in newer vita-headers releases. */
@@ -89,6 +90,9 @@ static char catalog_synced_at[32];
 static bool settings_ime_active;
 static SceWChar16 settings_ime_buffer[VP_URL];
 static unsigned long long installation_armed_at;
+static bool language_selector_active;
+static int language_selector_option;
+static bool language_selector_error;
 typedef enum { VP_TOUCH_AXIS_NONE, VP_TOUCH_AXIS_HORIZONTAL, VP_TOUCH_AXIS_VERTICAL } VpTouchAxis;
 typedef struct {
     bool active, dragging, settling, moved, cancelled;
@@ -204,24 +208,24 @@ static struct {
 
 static const char *background_job_label(VpJobKind kind) {
     switch (kind) {
-        case VP_JOB_SCAN_LOCAL: return "búsqueda de juegos instalados";
-        case VP_JOB_VALIDATE_ROMM: return "comprobación de RomM";
-        case VP_JOB_SYNC_PROVIDERS: return "sincronización del catálogo";
-        case VP_JOB_PAIR_AND_SYNC: return "canje del código de RomM";
-        case VP_JOB_SYNC_COVERS: return "sincronización de metadata";
-        case VP_JOB_SYNC_STEAMGRID: return "sincronización de SteamGridDB";
-        case VP_JOB_CHECK_STEAMGRID: return "comprobación de SteamGridDB";
-        case VP_JOB_CHECK_IMAGES: return "comprobación de Image Service";
-        case VP_JOB_DOWNLOAD_ROM: return "descarga de un juego";
-        case VP_JOB_INSTALL_HOMEBREW: return "instalación de homebrew";
-        default: return "finalización de la tarea anterior";
+        case VP_JOB_SCAN_LOCAL: return vp_tr("búsqueda de juegos instalados");
+        case VP_JOB_VALIDATE_ROMM: return vp_tr("comprobación de RomM");
+        case VP_JOB_SYNC_PROVIDERS: return vp_tr("sincronización del catálogo");
+        case VP_JOB_PAIR_AND_SYNC: return vp_tr("canje del código de RomM");
+        case VP_JOB_SYNC_COVERS: return vp_tr("sincronización de metadata");
+        case VP_JOB_SYNC_STEAMGRID: return vp_tr("sincronización de SteamGridDB");
+        case VP_JOB_CHECK_STEAMGRID: return vp_tr("comprobación de SteamGridDB");
+        case VP_JOB_CHECK_IMAGES: return vp_tr("comprobación de Image Service");
+        case VP_JOB_DOWNLOAD_ROM: return vp_tr("descarga de un juego");
+        case VP_JOB_INSTALL_HOMEBREW: return vp_tr("instalación de homebrew");
+        default: return vp_tr("finalización de la tarea anterior");
     }
 }
 
 static const char *background_job_active_label(void) {
     const char *label;
     pthread_mutex_lock(&background_job.mutex);
-    label = background_job_label(background_job.active ? background_job.kind : VP_JOB_NONE);
+    label = vp_tr(background_job_label(background_job.active ? background_job.kind : VP_JOB_NONE));
     pthread_mutex_unlock(&background_job.mutex);
     return label;
 }
@@ -229,13 +233,13 @@ static const char *background_job_active_label(void) {
 /* One visible title per service, reused by toasts and queued-job notices. */
 static const char *sync_job_title(VpJobKind kind) {
     switch (kind) {
-        case VP_JOB_SYNC_PROVIDERS: return "RomM: catálogo";
-        case VP_JOB_VALIDATE_ROMM: return "RomM: conexión";
-        case VP_JOB_SYNC_COVERS: return "RomM: metadata";
-        case VP_JOB_CHECK_STEAMGRID: return "SteamGridDB: conexión";
-        case VP_JOB_SYNC_STEAMGRID: return "SteamGridDB: carátulas";
-        case VP_JOB_CHECK_IMAGES: return "Image Service: conexión";
-        default: return background_job_label(kind);
+        case VP_JOB_SYNC_PROVIDERS: return vp_tr("RomM: catálogo");
+        case VP_JOB_VALIDATE_ROMM: return vp_tr("RomM: conexión");
+        case VP_JOB_SYNC_COVERS: return vp_tr("RomM: metadata");
+        case VP_JOB_CHECK_STEAMGRID: return vp_tr("SteamGridDB: conexión");
+        case VP_JOB_SYNC_STEAMGRID: return vp_tr("SteamGridDB: carátulas");
+        case VP_JOB_CHECK_IMAGES: return vp_tr("Image Service: conexión");
+        default: return vp_tr(background_job_label(kind));
     }
 }
 
@@ -268,16 +272,16 @@ static void sync_result_publish(VpBackgroundJob *job) {
     status.state = job->succeeded ? VP_SYNC_SUCCEEDED : VP_SYNC_FAILED;
     if (job->succeeded && !status.total) status.total = status.processed;
     if (status.operation == VP_SYNC_CATALOG)
-        (void)snprintf(status.detail, sizeof(status.detail), "RomM: catálogo — %s", job->succeeded ?
-            "completado." : "fallido. Revisa RomM y la red.");
+        (void)snprintf(status.detail, sizeof(status.detail), vp_tr("RomM: catálogo — %s"), job->succeeded ?
+            vp_tr("completado.") : vp_tr("fallido. Revisa RomM y la red."));
     else if (status.operation == VP_SYNC_STEAMGRID)
         (void)snprintf(status.detail, sizeof(status.detail),
-            "SteamGridDB: carátulas — %s · %u listas · %u sin coincidencia · %u fallidas%s",
+            vp_tr("SteamGridDB: carátulas — %s · %u listas · %u sin coincidencia · %u fallidas%s"),
             job->succeeded ? "completado" : "fallido", (unsigned)status.ready,
             (unsigned)status.missing, (unsigned)status.failed,
             job->succeeded ? "" : ". Revisa la conexión y Image Service.");
     else
-        (void)snprintf(status.detail, sizeof(status.detail), "RomM: metadata — %s · %u/%u carátulas%s",
+        (void)snprintf(status.detail, sizeof(status.detail), vp_tr("RomM: metadata — %s · %u/%u carátulas%s"),
             job->succeeded ? "completado" : "fallido", (unsigned)status.ready,
             (unsigned)status.total, job->succeeded ? "" : ". Revisa la conexión.");
     if (!job->succeeded && status.operation == VP_SYNC_STEAMGRID) {
@@ -288,11 +292,11 @@ static void sync_result_publish(VpBackgroundJob *job) {
             job->connection_state == VP_CONNECTION_UNREACHABLE ?
             "No se pudo conectar; revisa la red y reintenta." : NULL;
         if (reason) (void)snprintf(status.detail, sizeof(status.detail),
-            "SteamGridDB: carátulas — fallido. %s", reason);
+            vp_tr("SteamGridDB: carátulas — fallido. %s"), reason);
     }
     if (!job->succeeded && status.operation == VP_SYNC_CATALOG &&
         (job->romm_state == VP_ROMM_INVALID_TOKEN || job->romm_state == VP_ROMM_FORBIDDEN))
-        (void)snprintf(status.detail, sizeof(status.detail), "RomM: catálogo — fallido. %s",
+        (void)snprintf(status.detail, sizeof(status.detail), vp_tr("RomM: catálogo — fallido. %s"),
             job->romm_state == VP_ROMM_INVALID_TOKEN ?
                 "El token ya no funciona; ingresa un nuevo pair code en RomM." :
                 "El token no tiene permisos de lectura; revisa RomM.");
@@ -313,7 +317,7 @@ static VpUiSyncStatus sync_status_snapshot(const VpJobStatusSnapshot *job, int i
         status.state = VP_SYNC_RUNNING;
         status.operation = VP_SYNC_CATALOG;
         status.stage = VP_SYNC_WAITING;
-        (void)snprintf(status.detail, sizeof(status.detail), "En espera de: %s. El código se canjeará automáticamente.",
+        (void)snprintf(status.detail, sizeof(status.detail), vp_tr("En espera de: %s. El código se canjeará automáticamente."),
             background_job_label(job->kind));
         return status;
     }
@@ -374,10 +378,10 @@ static void show_notification(VpApp *app, const char *format, ...) {
     va_list arguments;
     if (app == NULL) return;
     va_start(arguments, format);
-    (void)vsnprintf(app->notice, sizeof(app->notice), format, arguments);
+    (void)vsnprintf(app->notice, sizeof(app->notice), vp_tr(format), arguments);
     va_end(arguments);
     if (background_job.image_check_silent && background_job.kind == VP_JOB_CHECK_IMAGES &&
-        strstr(app->notice, "Image Service: conexión") != NULL) {
+        strstr(app->notice, vp_tr("Image Service: conexión")) != NULL) {
         background_job.image_check_silent=false;
         return;
     }
@@ -483,6 +487,9 @@ static void load_providers(VpApp *app) {
     romm_config.tls_debug = false;
     romm_config.tls12 = false;
     romm_config.http_debug = false;
+    vp_language_set(VP_LANG_NONE);
+    language_selector_active = true;
+    language_selector_error = false;
     file = fopen(VP_CONFIG_PATH, "r");
     if (file == NULL) {
         FILE *backup = fopen(VP_CONFIG_PATH ".bak", "r");
@@ -506,6 +513,16 @@ static void load_providers(VpApp *app) {
             trim(equals);
             if (strcmp(line, "romm_url") == 0) (void)snprintf(romm_config.base_url, sizeof(romm_config.base_url), "%s", equals);
             else if (strcmp(line, "romm_token") == 0) (void)snprintf(romm_config.token, sizeof(romm_config.token), "%s", equals);
+            else if (strcmp(line, "language") == 0) {
+                VpLanguage parsed;
+                if (vp_language_parse(equals, &parsed)) {
+                    vp_language_set(parsed);
+                    language_selector_active = false;
+                } else {
+                    vp_language_set(VP_LANG_NONE);
+                    language_selector_active = true;
+                }
+            }
             else if (strcmp(line, "image_proxy_url") == 0)
                 (void)snprintf(romm_config.image_proxy_url, sizeof(romm_config.image_proxy_url), "%s", equals);
             else if (strcmp(line, "tls_debug") == 0)
@@ -578,6 +595,7 @@ static bool save_romm_config(void) {
     (void)fprintf(file, "tls_debug=%d\ntls12=%d\nhttp_debug=%d\n", romm_config.tls_debug ? 1 : 0,
                   romm_config.tls12 ? 1 : 0, romm_config.http_debug ? 1 : 0);
     (void)fprintf(file, "active_view=%s\n", vp_view_name(app.active_view));
+    (void)fprintf(file, "language=%s\n", vp_language_code(vp_language_current()));
     (void)fprintf(file, "ui_wallpaper=%s\nui_text_color=%s\nui_wallpaper_animated=%d\n",
                   vp_ui_wallpaper(ui_preferences.wallpaper)->id,
                   vp_ui_text_color(ui_preferences.text_color)->id, ui_preferences.animated?1:0);
@@ -1705,6 +1723,33 @@ static unsigned int vp_controller_navigation(const SceCtrlData *pad,
     return action_pressed ? 0 : direction;
 }
 
+static bool handle_language_selector_input(VpApp *app, unsigned int pressed) {
+    if (!language_selector_active) return false;
+    if (pressed & SCE_CTRL_UP) {
+        language_selector_option = 0;
+        vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
+    }
+    if (pressed & SCE_CTRL_DOWN) {
+        language_selector_option = 1;
+        vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
+    }
+    if (pressed & SCE_CTRL_CROSS) {
+        VpLanguage previous = vp_language_current();
+        VpLanguage next = language_selector_option == 1 ? VP_LANG_EN : VP_LANG_ES;
+        vp_language_set(next);
+        if (!save_romm_config()) {
+            vp_language_set(previous);
+            language_selector_error = true;
+        } else {
+            language_selector_error = false;
+            language_selector_active = false;
+            vp_ui_audio_play(VP_UI_SOUND_ENTER);
+        }
+    }
+    (void)app;
+    return true;
+}
+
 static void handle_settings_input(VpApp *app, unsigned int pressed) {
     if (!settings_detail_active) {
         if (pressed & SCE_CTRL_UP && settings_section > 0) {
@@ -1765,6 +1810,25 @@ static void handle_settings_input(VpApp *app, unsigned int pressed) {
             if (!save_romm_config()) {
                 ui_preferences=previous;
                 show_notification(app,"No se pudo guardar la apariencia");
+            } else vp_ui_audio_play(VP_UI_SOUND_ENTER);
+        }
+        return;
+    }
+    if (settings_section == VP_SETTINGS_LANGUAGE) {
+        if (pressed & SCE_CTRL_UP) {
+            settings_field = 0;
+            vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
+        }
+        if (pressed & SCE_CTRL_DOWN) {
+            settings_field = 1;
+            vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
+        }
+        if (pressed & SCE_CTRL_CROSS) {
+            VpLanguage previous = vp_language_current();
+            vp_language_set(settings_field == 1 ? VP_LANG_EN : VP_LANG_ES);
+            if (!save_romm_config()) {
+                vp_language_set(previous);
+                show_notification(app,"No se pudo guardar el idioma");
             } else vp_ui_audio_play(VP_UI_SOUND_ENTER);
         }
         return;
@@ -2601,6 +2665,9 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
     frame->settings_detail = settings_detail_active;
     frame->settings_integration_open = settings_integration_active;
     frame->settings_integration=settings_integration;
+    frame->language_selector_active = language_selector_active;
+    frame->language_selector_option = language_selector_option;
+    frame->language_selector_error = language_selector_error;
     frame->steamgrid_configured=steamgrid_api_key[0]!=0;
     frame->image_service_host=romm_config.image_proxy_url[0]?romm_config.image_proxy_url:romm_config.base_url;
     frame->steamgrid_state=steamgrid_state;
@@ -2831,6 +2898,16 @@ static void handle_library_modal_input(unsigned int pressed) {
 static unsigned int touch_navigation_pressed(int x, int y) {
     int slot;
     int screen;
+    if (language_selector_active) {
+        for (int option = 0; option < VP_LANG_COUNT; option++) {
+            VpUiRect rect = vp_ui_language_option_rect((size_t)option);
+            if (x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h) {
+                language_selector_option = option;
+                return SCE_CTRL_CROSS;
+            }
+        }
+        return 0;
+    }
     if (library_modal != VP_LIBRARY_MODAL_NONE) {
         float progress = library_modal_progress();
         VpUiRect panel = vp_ui_library_panel(progress);
@@ -2909,6 +2986,15 @@ static unsigned int touch_navigation_pressed(int x, int y) {
         slot=vp_ui_touch_settings_slot(x,y);
         if (slot>=0) { settings_section=slot; return SCE_CTRL_CROSS; }
         return 0;
+    }
+    if (settings_section == VP_SETTINGS_LANGUAGE) {
+        for (int option = 0; option < VP_LANG_COUNT; option++) {
+            VpUiRect rect = vp_ui_language_option_rect((size_t)option);
+            if (x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h) {
+                settings_field = option;
+                return SCE_CTRL_CROSS;
+            }
+        }
     }
     if (settings_section == VP_SETTINGS_APPEARANCE) {
         slot=vp_ui_touch_appearance_slot(x,y);
@@ -3241,7 +3327,9 @@ int main(void) {
             app.installation_armed = false;
             installation_armed_at = 0;
         }
-        if (library_modal != VP_LIBRARY_MODAL_NONE) {
+        if (handle_language_selector_input(&app, pressed)) {
+            /* Gate active: consume input and skip all normal handling. */
+        } else if (library_modal != VP_LIBRARY_MODAL_NONE) {
             handle_library_modal_input(pressed);
         } else if (app.active_screen == VP_SCREEN_SETTINGS) {
             handle_settings_input(&app, pressed);

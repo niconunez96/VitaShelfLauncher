@@ -16,7 +16,7 @@ class VitaControllerNavigationTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(prefix="vitashelf-controller-nav-")
         cls.directory = pathlib.Path(cls.temporary.name)
         start = MAIN.index(MARKER)
-        end = MAIN.index("static void handle_settings_input(", start)
+        end = MAIN.index("static bool handle_language_selector_input(", start)
         navigation = MAIN[start:end]
         prefix = r'''
 #include "vitashelflauncher.h"

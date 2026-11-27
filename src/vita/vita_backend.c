@@ -1,5 +1,6 @@
 #include "vita_backend.h"
 #include "image_service.h"
+#include "i18n.h"
 #include "tls_diagnostics.h"
 
 #include <curl/curl.h>
@@ -127,7 +128,8 @@ static void store_last_error(const char *message) {
 }
 
 void vp_vita_set_error(const char *message) {
-    store_last_error(message);
+    const char *translated = message != NULL ? vp_tr(message) : NULL;
+    store_last_error(translated);
 }
 
 static void record_psp_plugin_event(const char *step, int code) {

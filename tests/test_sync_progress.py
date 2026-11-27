@@ -21,6 +21,7 @@ class SyncProgressTests(unittest.TestCase):
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
 #include "integrations.h"
+#include "i18n.h"
 #include <pthread.h>
 #include <assert.h>
 #include <stdio.h>
@@ -170,7 +171,7 @@ int main(void) {
         with tempfile.TemporaryDirectory(prefix="vitashelf-sync-") as temporary:
             binary = Path(temporary) / "sync"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-                            "-Iinclude", "-Isrc/vita", "-x", "c", "-", "-pthread", "-o", str(binary)],
+                            "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/i18n.c", "-pthread", "-o", str(binary)],
                            cwd=ROOT, input=prefix + state + backends + covers + steamgrid + cases,
                            text=True, check=True)
             subprocess.run([str(binary)], check=True, timeout=5)

@@ -203,7 +203,8 @@ int main(void) {
             probe = pathlib.Path(temporary) / "touch"
             subprocess.run(
                 ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
-                 "-x", "c", "-", "src/core/vitashelflauncher.c", "src/vita/ui_presentation.c", "-lm", "-o", str(probe)],
+                 "-x", "c", "-", "src/core/vitashelflauncher.c", "src/vita/ui_presentation.c",
+                 "src/core/i18n.c", "-lm", "-o", str(probe)],
                 cwd=ROOT, input=prefix + MAIN[state_start:state_end] + handlers + suffix, text=True, check=True,
             )
             subprocess.run([str(probe)], check=True, timeout=5)
