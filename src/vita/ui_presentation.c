@@ -1,5 +1,6 @@
 /* Presentation-only data: never normalize catalog slugs or persisted records. */
 #include "ui_presentation.h"
+#include "i18n.h"
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
@@ -19,19 +20,19 @@ unsigned int vp_ui_sync_percent(const VpUiSyncStatus *status) {
 }
 
 void vp_ui_sync_text(const VpUiSyncStatus *status, char *text, size_t capacity) {
-    const char *title = status->operation == VP_SYNC_CATALOG ? "RomM: catálogo" :
+    const char *title = vp_tr(status->operation == VP_SYNC_CATALOG ? "RomM: catálogo" :
         status->operation == VP_SYNC_METADATA ? "RomM: metadata" :
-        status->operation == VP_SYNC_STEAMGRID ? "SteamGridDB: carátulas" : "Sincronización";
-    const char *state = status->state == VP_SYNC_SUCCEEDED ? "completado" :
-        status->state == VP_SYNC_FAILED ? "fallido" :
-        status->stage == VP_SYNC_WAITING ? "en cola" :
-        status->stage == VP_SYNC_CHECKING ? "conectando" :
-        status->stage == VP_SYNC_SAVING ? "guardando" : "sincronizando";
+        status->operation == VP_SYNC_STEAMGRID ? "SteamGridDB: carátulas" : "Sincronización");
+    const char *state = vp_tr(status->state == VP_SYNC_SUCCEEDED ? "completado." :
+        status->state == VP_SYNC_FAILED ? "fallido." :
+        status->stage == VP_SYNC_WAITING ? "En espera" :
+        status->stage == VP_SYNC_CHECKING ? "Comprobando" :
+        status->stage == VP_SYNC_SAVING ? "Guardando" : "Procesando");
     if (status->total || status->state == VP_SYNC_SUCCEEDED)
-        (void)snprintf(text, capacity, "%s · %s · %u%% (%u/%u)", title, state,
+        (void)snprintf(text, capacity, vp_tr("%s · %s · %u%% (%u/%u)"), title, state,
             vp_ui_sync_percent(status), (unsigned)status->processed, (unsigned)status->total);
     else
-        (void)snprintf(text, capacity, "%s · %s · %u procesados", title, state,
+        (void)snprintf(text, capacity, vp_tr("%s · %s · %u procesados"), title, state,
             (unsigned)status->processed);
 }
 
@@ -288,6 +289,14 @@ VpUiRect vp_ui_settings_row(size_t slot) {
 
 VpUiRect vp_ui_settings_content_card(void) {
     VpUiRect r = {310, 148, 600, 270};
+    return r;
+}
+
+/* These rows sit inside the content card and overlap Appearance wallpaper
+ * tiles, so input dispatch must handle VP_SETTINGS_LANGUAGE before falling
+ * through to vp_ui_touch_appearance_slot(). */
+VpUiRect vp_ui_language_option_rect(size_t slot) {
+    VpUiRect r = {310, 220 + (int)slot * 70, 600, 60};
     return r;
 }
 

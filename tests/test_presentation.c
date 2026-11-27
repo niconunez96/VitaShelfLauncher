@@ -1,4 +1,5 @@
 #include "ui_presentation.h"
+#include "i18n.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -6,6 +7,7 @@
 
 /* Keep this target independent of the core translation units. */
 static size_t presentation_core_count(void) { return 10; }
+const char *vp_tr(const char *source) { return source; }
 
 static void test_sync_feedback(void) {
     char text[128];
@@ -28,7 +30,7 @@ static void test_sync_feedback(void) {
     assert(!strchr(text,'%') && strstr(text,"RomM: metadata") && strstr(text,"2 procesados"));
     status.stage=VP_SYNC_WAITING;status.operation=VP_SYNC_CATALOG;
     vp_ui_sync_text(&status,text,sizeof(text));
-    assert(strstr(text,"RomM: catálogo") && strstr(text,"en cola") && !strchr(text,'%'));
+    assert(strstr(text,"RomM: catálogo") && strstr(text,"En espera") && !strchr(text,'%'));
     status.operation=VP_SYNC_STEAMGRID; status.stage=VP_SYNC_PROCESSING;
     status.processed=3; status.total=8;
     vp_ui_sync_text(&status,text,sizeof(text));
@@ -283,9 +285,22 @@ int main(void) {
         assert(fabsf(a.x-b.x)<.001f && fabsf(a.y-b.y)<.001f && fabsf(a.scale-b.scale)<.001f);
     }
     {
-        VpUiRect r=vp_ui_settings_content_card();
-        assert(r.x==310 && r.y==148 && r.w==600 && r.h==270);
-        assert(r.x+r.w==910);
+        VpUiRect card=vp_ui_settings_content_card();
+        VpUiRect first=vp_ui_language_option_rect(0);
+        VpUiRect second=vp_ui_language_option_rect(1);
+        VpUiRect beyond=vp_ui_language_option_rect(2);
+        assert(card.x==310 && card.y==148 && card.w==600 && card.h==270);
+        assert(card.x+card.w==910);
+        assert(first.x==310 && first.y==220 && first.w==600 && first.h==60);
+        assert(second.x==first.x && second.y==290 && second.w==first.w && second.h==first.h);
+        assert(first.x>=card.x && first.x+first.w<=card.x+card.w);
+        assert(second.x>=card.x && second.x+second.w<=card.x+card.w);
+        assert(first.y>=card.y && first.y+first.h<=card.y+card.h);
+        assert(second.y>=card.y && second.y+second.h<=card.y+card.h);
+        assert(first.y+first.h<=second.y);
+        /* Out-of-range slots keep the row cadence instead of wrapping or aliasing. */
+        assert(beyond.y==360 && beyond.x==first.x && beyond.w==first.w && beyond.h==first.h);
+        assert(vp_ui_language_option_rect(99).y==220+99*70);
     }
     assert(vp_ui_console_start(0,12)==0 && vp_ui_console_start(11,12)==6);
     assert(vp_ui_console_start(3,4)==0);

@@ -1,5 +1,6 @@
 #include "ui_renderer.h"
 #include "ui_backdrop.h"
+#include "i18n.h"
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/processmgr.h>
 #include <math.h>
@@ -35,6 +36,7 @@ static unsigned long long notice_at;
 static char last_notice[VP_TEXT];
 static unsigned int last_notice_id;
 static VpUiAppearance appearance={180,14,255};
+static const VpLanguage language_options[VP_LANG_COUNT]={VP_LANG_ES,VP_LANG_EN};
 static VpUiConsoleMotion console_motion;
 static VpUiCarouselMotion carousel_motion;
 static bool carousel_touch_scrolling;
@@ -164,7 +166,12 @@ static void icon(const char *name,float x,float y,float size) {
 }
 
 static void text(const VpUiFrame *f,VpTypeRole role,int x,int y,int width,unsigned int c,const char *value) {
-    vp_ui_text(f->font,role,false,x,y,width,c,value);
+    vp_ui_text(f->font,role,false,x,y,width,c,vp_tr(value));
+}
+
+static void paragraph(const VpUiFrame *f,VpTypeRole role,int x,int y,int width,int lines,
+                      unsigned int c,const char *value) {
+    vp_ui_paragraph(f->font,role,x,y,width,lines,c,vp_tr(value));
 }
 
 /* Nine slices preserve the corner radius and glow at every card size. */
@@ -297,7 +304,7 @@ static void header(const VpUiFrame *f) {
         VpUiRect r={tab_x[i],17,tab_w[i],36};
         if (selected) { round_rect(r.x,r.y,r.w,r.h,18,C(16,82,215,210)); focus(r); }
         icon(icons[i],r.x+12,r.y+7,23);
-        vp_ui_text(f->font,VP_TYPE_NAV,selected,r.x+42,r.y+24,r.w-46,selected?ink:C(231,237,255,210),names[i]);
+        vp_ui_text(f->font,VP_TYPE_NAV,selected,r.x+42,r.y+24,r.w-46,selected?ink:C(231,237,255,210),vp_tr(names[i]));
     }
     text(f,VP_TYPE_STATUS,664,39,100,wall_primary,f->date);
     vita2d_draw_line(772,23,772,43,alpha(wall_primary,140));
@@ -315,13 +322,13 @@ static void header(const VpUiFrame *f) {
 }
 
 static void heading(const VpUiFrame *f) {
-    char subtitle[96]; const char *title="Biblioteca",*logo=heading_asset(f);
+    char subtitle[96]; const char *title=vp_tr("Biblioteca"),*logo=heading_asset(f);
     if (f->app->active_screen!=VP_SCREEN_LIBRARY) return;
     if (f->app->library_level==VP_LEVEL_ROMS) {
-        if (!strcmp(f->app->active_platform,VP_FAVORITES_PLATFORM)) title=VP_FAVORITES_DISPLAY;
+        if (!strcmp(f->app->active_platform,VP_FAVORITES_PLATFORM)) title=vp_tr(VP_FAVORITES_DISPLAY);
         else title=f->visible_count?f->app->catalog.items[f->visible[f->selected_position]].platform_display:f->app->active_platform;
-        (void)snprintf(subtitle,sizeof(subtitle),"%u juegos",(unsigned)f->visible_count);
-    } else (void)snprintf(subtitle,sizeof(subtitle),"%u consolas   •   %u juegos",(unsigned)f->group_count,(unsigned)f->app->catalog.count);
+        (void)snprintf(subtitle,sizeof(subtitle),vp_tr("%u juegos"),(unsigned)f->visible_count);
+    } else (void)snprintf(subtitle,sizeof(subtitle),vp_tr("%u consolas   •   %u juegos"),(unsigned)f->group_count,(unsigned)f->app->catalog.count);
     if (logo && !strcmp(logo,"ui_star"))
         fit(asset(logo),74,94,28,28,C(185,204,234,210));
     else if (logo && !strcmp(logo,"ui_psx")) icon(logo,61,81,54);
@@ -329,7 +336,7 @@ static void heading(const VpUiFrame *f) {
     text(f,VP_TYPE_PAGE_TITLE,172,115,620,wall_primary,title);
     text(f,VP_TYPE_PAGE_SUBTITLE,173,140,610,wall_muted,subtitle);
     if (f->app->library_level==VP_LEVEL_ROMS && f->visible_count) {
-        char count[32]; (void)snprintf(count,sizeof(count),"%u / %u",(unsigned)f->selected_position+1,(unsigned)f->visible_count);
+        char count[32]; (void)snprintf(count,sizeof(count),vp_tr("%u / %u"),(unsigned)f->selected_position+1,(unsigned)f->visible_count);
         text(f,VP_TYPE_STATUS,870,141,70,wall_primary,count);
     }
 }
@@ -359,7 +366,7 @@ static void platforms(const VpUiFrame *f) {
     vita2d_disable_clipping();
     if (f->group_count) {
         const VpPlatformGroup *group=&f->groups[f->app->selected_platform]; char detail[VP_TEXT+40];
-        (void)snprintf(detail,sizeof(detail),"%s  ·  %u juegos",group->display,(unsigned)group->count);
+        (void)snprintf(detail,sizeof(detail),vp_tr("%s  ·  %u juegos"),group->display,(unsigned)group->count);
         text(f,VP_TYPE_CONSOLE_TITLE,48,462,850,wall_primary,detail);
     }
 }
@@ -483,7 +490,7 @@ static void roms(const VpUiFrame *f) {
         cover(f->selected_cover,selected,hero,0xffffffffu); focus(hero);
         text(f,VP_TYPE_HERO_TITLE,620,203,300,wall_primary,selected->title);
         tag(f,620,218,86,vp_ui_platform_label(selected->platform));
-        vp_ui_paragraph(f->font,VP_TYPE_DESCRIPTION,620,269,292,8,wall_muted,
+        paragraph(f,VP_TYPE_DESCRIPTION,620,269,292,8,wall_muted,
             selected->description[0]?selected->description:"Sin descripción disponible.");
     } else {
         carousel_cards(f,f->touch_scrolling?f->carousel_base:(int)pos);
@@ -504,38 +511,38 @@ static void roms(const VpUiFrame *f) {
 
 static const char *download_label(VpDownloadState state) {
     switch (state) {
-        case VP_DOWNLOAD_PENDING:return "En cola"; case VP_DOWNLOAD_DOWNLOADING:return "Descargando";
-        case VP_DOWNLOAD_COMPLETED:return "Completada"; case VP_DOWNLOAD_FAILED:return "Fallida";
-        case VP_DOWNLOAD_CANCELED:return "Cancelada"; case VP_DOWNLOAD_PAUSED:return "Pausada";
+        case VP_DOWNLOAD_PENDING:return vp_tr("En cola"); case VP_DOWNLOAD_DOWNLOADING:return vp_tr("Descargando");
+        case VP_DOWNLOAD_COMPLETED:return vp_tr("Completada"); case VP_DOWNLOAD_FAILED:return vp_tr("Fallida");
+        case VP_DOWNLOAD_CANCELED:return vp_tr("Cancelada"); case VP_DOWNLOAD_PAUSED:return vp_tr("Pausada");
     }
-    return "Desconocido";
+    return vp_tr("Desconocido");
 }
 
 static void empty(const VpUiFrame *f,const char *symbol,const char *title,const char *message) {
     VpUiRect r={180,190,600,230}; glass(r,false,false); icon(symbol,448,211,64);
     text(f,VP_TYPE_HERO_TITLE,210,321,540,panel_primary,title);
-    vp_ui_paragraph(f->font,VP_TYPE_PAGE_SUBTITLE,210,358,540,2,panel_muted,message);
+    paragraph(f,VP_TYPE_PAGE_SUBTITLE,210,358,540,2,panel_muted,message);
 }
 
 static void settings_empty(const VpUiFrame *f,const char *symbol,const char *title,const char *message) {
     VpUiRect r=vp_ui_settings_content_card();
     glass(r,false,false); icon(symbol,r.x+(r.w-64)/2,r.y+21,64);
     text(f,VP_TYPE_HERO_TITLE,r.x+30,r.y+131,r.w-60,panel_primary,title);
-    vp_ui_paragraph(f->font,VP_TYPE_PAGE_SUBTITLE,r.x+30,r.y+168,r.w-60,2,panel_muted,message);
+    paragraph(f,VP_TYPE_PAGE_SUBTITLE,r.x+30,r.y+168,r.w-60,2,panel_muted,message);
 }
 
 static const char *connection_label(VpConnectionState state, bool images) {
     switch (state) {
-        case VP_CONNECTION_UNCONFIGURED:return images?"Configura el host de tu servicio de imágenes.":"Ingresa tu API key de SteamGridDB.";
-        case VP_CONNECTION_NOT_CHECKED:return "Selecciona Probar conexión para verificar la configuración.";
-        case VP_CONNECTION_CHECKING:return "Comprobando la conexión...";
-        case VP_CONNECTION_CONNECTED:return "Conectado correctamente.";
-        case VP_CONNECTION_INVALID_KEY:return images?"El servicio rechazó la conexión. Revisa el host.":"API key inválida o sin permisos. Revisa la clave.";
-        case VP_CONNECTION_RATE_LIMITED:return "Límite de solicitudes alcanzado. Reintenta más tarde.";
-        case VP_CONNECTION_INVALID_RESPONSE:return "Respuesta no válida. Revisa el host y el servicio.";
-        case VP_CONNECTION_UNREACHABLE:return "No se pudo conectar. Revisa la red y reintenta.";
+        case VP_CONNECTION_UNCONFIGURED:return vp_tr(images?"Configura el host de tu servicio de imágenes.":"Ingresa tu API key de SteamGridDB.");
+        case VP_CONNECTION_NOT_CHECKED:return vp_tr("Selecciona Probar conexión para verificar la configuración.");
+        case VP_CONNECTION_CHECKING:return vp_tr("Comprobando la conexión...");
+        case VP_CONNECTION_CONNECTED:return vp_tr("Conectado correctamente.");
+        case VP_CONNECTION_INVALID_KEY:return vp_tr(images?"El servicio rechazó la conexión. Revisa el host.":"API key inválida o sin permisos. Revisa la clave.");
+        case VP_CONNECTION_RATE_LIMITED:return vp_tr("Límite de solicitudes alcanzado. Reintenta más tarde.");
+        case VP_CONNECTION_INVALID_RESPONSE:return vp_tr("Respuesta no válida. Revisa el host y el servicio.");
+        case VP_CONNECTION_UNREACHABLE:return vp_tr("No se pudo conectar. Revisa la red y reintenta.");
     }
-    return "Sin datos de conexión.";
+    return vp_tr("Sin datos de conexión.");
 }
 
 static void sync_status(const VpUiFrame *f, int y) {
@@ -547,23 +554,27 @@ static void sync_status(const VpUiFrame *f, int y) {
     text(f,VP_TYPE_DESCRIPTION,316,y,584,tint,label);
     round_rect(316,y+9,584,4,2,C(238,245,255,60));
     if (percent) round_rect(316,y+9,584*percent/100.f,4,2,tint);
-    if (status->state == VP_SYNC_RUNNING) {
-        (void)snprintf(detail,sizeof(detail),"%u listas · %u sin coincidencia · %u fallidas",
-            (unsigned)status->ready,(unsigned)status->missing,(unsigned)status->failed);
-        if (status->operation == VP_SYNC_CATALOG)
-            (void)snprintf(detail,sizeof(detail),"Actualizando el catálogo en segundo plano.");
-        if (status->detail[0]) (void)snprintf(detail,sizeof(detail),"%s",status->detail);
-    } else (void)snprintf(detail,sizeof(detail),"%s",status->detail);
-    vp_ui_paragraph(f->font,VP_TYPE_DESCRIPTION,316,y+35,584,2,panel_muted,detail);
+    if (status->state == VP_SYNC_RUNNING && status->operation == VP_SYNC_CATALOG && !status->detail[0])
+        paragraph(f,VP_TYPE_DESCRIPTION,316,y+35,584,2,panel_muted,
+                  vp_tr("Actualizando el catálogo en segundo plano."));
+    else {
+        if (status->state == VP_SYNC_RUNNING) {
+            (void)snprintf(detail,sizeof(detail),vp_tr("%u listas · %u sin coincidencia · %u fallidas"),
+                (unsigned)status->ready,(unsigned)status->missing,(unsigned)status->failed);
+            if (status->detail[0]) (void)snprintf(detail,sizeof(detail),"%s",status->detail);
+        } else (void)snprintf(detail,sizeof(detail),"%s",status->detail);
+        paragraph(f,VP_TYPE_DESCRIPTION,316,y+35,584,2,panel_muted,detail);
+    }
 }
 
 static void settings(const VpUiFrame *f) {
-    static const char *names[]={"Integraciones","Descargas","Apariencia","Acerca de"};
-    static const char *icons[]={"ui_server","ui_download","ui_interface","ui_info"};
+    const char *names[]={vp_tr("Integraciones"),vp_tr("Descargas"),vp_tr("Apariencia"),
+                         vp_tr("Idioma"),vp_tr("Acerca de")};
+    static const char *icons[]={"ui_server","ui_download","ui_interface","ui_key","ui_info"};
     int i,section=f->settings_section;
     icon("ui_settings",44,199,54);
     text(f,VP_TYPE_PAGE_TITLE,104,239,200,wall_primary,"Ajustes");
-    vp_ui_paragraph(f->font,VP_TYPE_PAGE_SUBTITLE,48,280,222,3,wall_muted,"Personaliza tu experiencia en VitaShelf Launcher.");
+    paragraph(f,VP_TYPE_PAGE_SUBTITLE,48,280,222,3,wall_muted,"Personaliza tu experiencia en VitaShelf Launcher.");
     if (!f->settings_detail) {
         for (i=0;i<VP_SETTINGS_COUNT;i++) {
             VpUiRect r=vp_ui_settings_row((size_t)i); glass(r,section==i,false);
@@ -582,26 +593,36 @@ static void settings(const VpUiFrame *f) {
             glass(r,f->settings_field==i,false);
             fit(asset(wallpaper->thumbnail),r.x+23,r.y+6,240,110,C(255,255,255,255));
             round_rect(r.x+8,r.y+102,r.w-16,26,8,C(15,30,61,230));
-            text(f,VP_TYPE_DESCRIPTION,r.x+18,r.y+121,r.w-66,C(250,252,255,255),wallpaper->label);
+            text(f,VP_TYPE_DESCRIPTION,r.x+18,r.y+121,r.w-66,C(250,252,255,255),vp_tr(wallpaper->label));
             if (f->preferences.wallpaper==i) icon("ui_check",r.x+r.w-40,r.y+104,22);
         }
         {
             VpUiRect r=vp_ui_text_color_row();
             glass(r,f->settings_field==VP_UI_APPEARANCE_TEXT_COLOR_SLOT,false);
-            (void)snprintf(color_value,sizeof(color_value),"%s",vp_ui_text_color(f->preferences.text_color)->label);
+            (void)snprintf(color_value,sizeof(color_value),"%s",vp_tr(vp_ui_text_color(f->preferences.text_color)->label));
             text(f,VP_TYPE_DESCRIPTION,r.x+16,r.y+25,400,panel_primary,"Color de texto");
             text(f,VP_TYPE_DESCRIPTION,r.x+440,r.y+25,130,panel_primary,color_value);
         }
         {
             VpUiRect r=vp_ui_wallpaper_motion_row();
             VpUiRect sw={r.x+r.w-66,r.y+7,44,24};
-            const char *value=f->preferences.animated?"Activado":"Desactivado";
+            const char *value=f->preferences.animated?vp_tr("Activado"):vp_tr("Desactivado");
             glass(r,f->settings_field==VP_UI_APPEARANCE_MOTION_SLOT,false);
             text(f,VP_TYPE_DESCRIPTION,r.x+16,r.y+25,400,panel_primary,"Fondo animado");
             text(f,VP_TYPE_DESCRIPTION,sw.x-12-vp_ui_text_width(f->font,VP_TYPE_DESCRIPTION,false,value),
                  r.y+25,110,panel_primary,value);
             toggle(sw,f->preferences.animated);
         }
+        return;
+    }
+    if (section==VP_SETTINGS_LANGUAGE && f->settings_detail) {
+        size_t i;
+        for (i=0;i<(size_t)VP_LANG_COUNT;i++) {
+            VpUiRect r=vp_ui_language_option_rect(i);
+            glass(r,f->settings_field==(int)i,false);
+            text(f,VP_TYPE_SETTINGS_ROW,r.x+24,r.y+38,r.w-48,panel_primary,vp_language_label(language_options[i]));
+        }
+        paragraph(f,VP_TYPE_DESCRIPTION,316,370,584,2,panel_muted,vp_tr("Elige el idioma de la interfaz."));
         return;
     }
     if (section==VP_SETTINGS_DOWNLOADS) {
@@ -612,7 +633,7 @@ static void settings(const VpUiFrame *f) {
             char status[64]; glass(r,j==f->download_selection,false);
             icon(e->state==VP_DOWNLOAD_COMPLETED?"ui_check":"ui_download",r.x+10,r.y+11,28);
             text(f,VP_TYPE_LIST_TITLE,r.x+48,r.y+24,365,panel_primary,e->item.title);
-            (void)snprintf(status,sizeof(status),"%s %u%%",download_label(e->state),e->percent);
+            (void)snprintf(status,sizeof(status),vp_tr("%s %u%%"),download_label(e->state),e->percent);
             text(f,VP_TYPE_STATUS,r.x+414,r.y+24,174,panel_primary,status);
             if (e->state==VP_DOWNLOAD_FAILED) text(f,VP_TYPE_DESCRIPTION,r.x+48,r.y+49,536,panel_muted,e->error);
             else {
@@ -639,15 +660,16 @@ static void settings(const VpUiFrame *f) {
         int count=images?2:3;
         char host[VP_URL];
         const char *configured=f->image_service_host?f->image_service_host:"";
-        const char *titles[]={images?"Host":"API key","Probar conexión","Sincronizar carátulas"};
+        const char *titles[]={vp_tr(images?"Host":"API key"),vp_tr("Probar conexión"),
+                              vp_tr("Sincronizar carátulas")};
         const char *symbols[]={images?"ui_server":"ui_key","ui_sync","ui_folder"};
         const char *values[3];
         (void)snprintf(host,sizeof(host),"%s",configured);
         if (strlen(host)>=6 && !strcmp(host+strlen(host)-6,"/image")) host[strlen(host)-6]=0;
-        values[0]=images?(host[0]?host:"X para configurar el host"):
-            (f->steamgrid_configured?"••••••••  ·  X para cambiar":"X para ingresar tu API key");
-        values[1]=images?"Verifica /health en tu servicio":"Verifica la API key y la conexión";
-        values[2]="Prepara imágenes para los juegos de Vita instalados";
+        values[0]=images?(host[0]?host:vp_tr("X para configurar el host")):
+            (f->steamgrid_configured?vp_tr("••••••••  ·  X para cambiar"):vp_tr("X para ingresar tu API key"));
+        values[1]=images?vp_tr("Verifica /health en tu servicio"):vp_tr("Verifica la API key y la conexión");
+        values[2]=vp_tr("Prepara imágenes para los juegos de Vita instalados");
         text(f,VP_TYPE_LIST_TITLE,316,99,584,panel_primary,images?"Image Service":"SteamGridDB");
         for (i=0;i<count;i++) {
             VpUiRect r={310,112+i*72,600,62};
@@ -656,22 +678,23 @@ static void settings(const VpUiFrame *f) {
             text(f,VP_TYPE_DESCRIPTION,r.x+58,r.y+48,528,panel_primary,values[i]);
         }
         if (!images && f->sync.state != VP_SYNC_IDLE) sync_status(f,350);
-        else vp_ui_paragraph(f->font,VP_TYPE_DESCRIPTION,316,358,584,2,panel_muted,
+        else paragraph(f,VP_TYPE_DESCRIPTION,316,358,584,2,panel_muted,
             connection_label(images?f->image_service_state:f->steamgrid_state,images));
-        vp_ui_paragraph(f->font,VP_TYPE_DESCRIPTION,316,435,584,2,panel_muted,images?
+        paragraph(f,VP_TYPE_DESCRIPTION,316,435,584,2,panel_muted,images?
             "Servicio compartido por RomM y SteamGridDB. Las imágenes se guardan en la Vita.":
             "Obtén tu API key en steamgriddb.com/profile/preferences/api. Configura también Image Service.");
         return;
     }
     if (section==VP_SETTINGS_INTEGRATIONS) {
-        const char *titles[]={"URL del servidor","Pair code","Sincronizar ahora","Sincronizar metadata"};
+        const char *titles[]={vp_tr("URL del servidor"),vp_tr("Pair code"),
+                              vp_tr("Sincronizar ahora"),vp_tr("Sincronizar metadata")};
         const char *symbols[]={"ui_home","ui_key","ui_sync","ui_folder"};
         bool pair_enabled=vp_romm_pair_code_enabled(f->romm_state);
-        const char *values[]={f->romm_url[0]?f->romm_url:"X para configurar",
-            pair_enabled?(f->pair_code[0]?"Código ingresado; Triángulo para canjear":"X para ingresar el código de 8 caracteres"):
-            (f->romm_state==VP_ROMM_CONNECTED?"Vinculado; no necesitas otro código":"Espera a que termine la comprobación"),
-            "Actualiza el catálogo en segundo plano","Descarga y prepara las imágenes"};
-        const char *status="Configura la URL y genera un pair code en RomM.";
+        const char *values[]={f->romm_url[0]?f->romm_url:vp_tr("X para configurar"),
+            pair_enabled?(f->pair_code[0]?vp_tr("Código ingresado; Triángulo para canjear"):vp_tr("X para ingresar el código de 8 caracteres")):
+            (f->romm_state==VP_ROMM_CONNECTED?vp_tr("Vinculado; no necesitas otro código"):vp_tr("Espera a que termine la comprobación")),
+            vp_tr("Actualiza el catálogo en segundo plano"),vp_tr("Descarga y prepara las imágenes")};
+        const char *status=vp_tr("Configura la URL y genera un pair code en RomM.");
         text(f,VP_TYPE_LIST_TITLE,316,99,584,panel_primary,"RomM");
         for (i=0;i<4;i++) {
             VpUiRect r={310,112+i*72,600,62}; bool disabled=i==1 && !pair_enabled;
@@ -681,24 +704,24 @@ static void settings(const VpUiFrame *f) {
             text(f,VP_TYPE_DESCRIPTION,r.x+58,r.y+48,528,disabled?panel_muted:panel_primary,values[i]);
         }
         switch (f->romm_state) {
-            case VP_ROMM_CONNECTED:status="RomM conectado correctamente.";break;
-            case VP_ROMM_CHECKING:status="Comprobando la conexión con RomM...";break;
-            case VP_ROMM_INVALID_TOKEN:status="El token ya no funciona. Ingresa un nuevo pair code.";break;
-            case VP_ROMM_FORBIDDEN:status="El token no tiene permisos de lectura. Revisa RomM.";break;
-            case VP_ROMM_UNREACHABLE:status="No se pudo verificar RomM. Revisa la red y reintenta.";break;
+            case VP_ROMM_CONNECTED:status=vp_tr("RomM conectado correctamente.");break;
+            case VP_ROMM_CHECKING:status=vp_tr("Comprobando la conexión con RomM...");break;
+            case VP_ROMM_INVALID_TOKEN:status=vp_tr("El token ya no funciona. Ingresa un nuevo pair code.");break;
+            case VP_ROMM_FORBIDDEN:status=vp_tr("El token no tiene permisos de lectura. Revisa RomM.");break;
+            case VP_ROMM_UNREACHABLE:status=vp_tr("No se pudo verificar RomM. Revisa la red y reintenta.");break;
             default:break;
         }
         if (f->sync.state != VP_SYNC_IDLE) sync_status(f,414);
-        else vp_ui_paragraph(f->font,VP_TYPE_DESCRIPTION,316,428,584,2,panel_muted,status);
+        else paragraph(f,VP_TYPE_DESCRIPTION,316,428,584,2,panel_muted,status);
         return;
     }
     {
         VpUiRect r={310,108,600,360}; char detail[VP_URL+32]; glass(r,false,false);
         icon("ui_info",334,126,36);
         text(f,VP_TYPE_HERO_TITLE,384,155,502,panel_primary,"Acerca de");
-        (void)snprintf(detail,sizeof(detail),"VitaShelf Launcher · %s",f->app_version?f->app_version:"—");
+        (void)snprintf(detail,sizeof(detail),vp_tr("VitaShelf Launcher · %s"),f->app_version?f->app_version:"—");
         text(f,VP_TYPE_LIST_TITLE,334,191,552,panel_primary,detail);
-        (void)snprintf(detail,sizeof(detail),"Libre: %.1f GiB / %.1f GiB",f->storage_free/1073741824.,f->storage_total/1073741824.);
+        (void)snprintf(detail,sizeof(detail),vp_tr("Libre: %.1f GiB / %.1f GiB"),f->storage_free/1073741824.,f->storage_total/1073741824.);
         text(f,VP_TYPE_DESCRIPTION,334,224,552,panel_muted,detail);
         text(f,VP_TYPE_DESCRIPTION,334,250,552,panel_muted,"Descargas: ux0:data/vitashelflauncher/downloads/");
         text(f,VP_TYPE_DESCRIPTION,334,276,552,panel_muted,"Imágenes: ux0:data/vitashelflauncher/cache/covers/");
@@ -711,14 +734,15 @@ static void settings(const VpUiFrame *f) {
             for (at=server;at<end;at++) if (*at=='@') server=at+1;
             icon("ui_romm",334,328,24);
             text(f,VP_TYPE_LIST_TITLE,370,348,516,panel_primary,"RomM");
-            (void)snprintf(detail,sizeof(detail),"Servidor: %.*s",(int)(end-server),server);
+            (void)snprintf(detail,sizeof(detail),vp_tr("Servidor: %.*s"),(int)(end-server),server);
             text(f,VP_TYPE_DESCRIPTION,334,378,552,panel_muted,detail);
             for (j=0;j<f->app->catalog.count;j++) if (f->app->catalog.items[j].source==VP_SOURCE_ROMM) count++;
-            if (f->romm_catalog_available) (void)snprintf(detail,sizeof(detail),"Catálogo: %u juegos",(unsigned)count);
-            else (void)snprintf(detail,sizeof(detail),"Catálogo: Sin sincronizar");
-            text(f,VP_TYPE_DESCRIPTION,334,410,552,panel_muted,detail);
-            (void)snprintf(detail,sizeof(detail),"Última sincronización: %s",
-                f->romm_catalog_available && f->romm_last_sync[0]?f->romm_last_sync:"Sin datos");
+            if (f->romm_catalog_available) {
+                (void)snprintf(detail,sizeof(detail),vp_tr("Catálogo: %u juegos"),(unsigned)count);
+                text(f,VP_TYPE_DESCRIPTION,334,410,552,panel_muted,detail);
+            } else text(f,VP_TYPE_DESCRIPTION,334,410,552,panel_muted,vp_tr("Catálogo: Sin sincronizar"));
+            (void)snprintf(detail,sizeof(detail),vp_tr("Última sincronización: %s"),
+                f->romm_catalog_available && f->romm_last_sync[0]?f->romm_last_sync:vp_tr("Sin datos"));
             text(f,VP_TYPE_DESCRIPTION,334,442,552,panel_muted,detail);
         }
     }
@@ -756,9 +780,9 @@ static void render_library_modal(const VpUiFrame *f) {
     const VpItem *item=f->visible_count && f->app->selected_item<f->app->catalog.count?
         &f->app->catalog.items[f->app->selected_item]:NULL;
     bool arcade=item!=NULL && vp_platform_is_arcade(item->platform);
-    const char *title=f->library_modal==VP_LIBRARY_MODAL_ACTIONS?"Acciones del juego":
-        f->library_modal==VP_LIBRARY_MODAL_CORES?"Núcleo arcade":"Filtros de biblioteca";
-    const char *close_label=f->library_modal==VP_LIBRARY_MODAL_CORES?"Volver":"Cerrar";
+    const char *title=vp_tr(f->library_modal==VP_LIBRARY_MODAL_ACTIONS?"Acciones del juego":
+        f->library_modal==VP_LIBRARY_MODAL_CORES?"Núcleo arcade":"Filtros de biblioteca");
+    const char *close_label=vp_tr(f->library_modal==VP_LIBRARY_MODAL_CORES?"Volver":"Cerrar");
     const unsigned int primary=C(243,247,255,255),secondary=C(185,200,226,255);
     const int hint_y=card.y+card.h-38;
     int rows;
@@ -778,11 +802,11 @@ static void render_library_modal(const VpUiFrame *f) {
         if (f->library_modal==VP_LIBRARY_MODAL_ACTIONS) {
             if (index==0) label=item && item->favorite?actions[0]:actions[1];
             else if (index==1) label=item && item->hidden?actions[3]:actions[2];
-            else if (index==2 && arcade) label="Núcleo arcade…";
+            else if (index==2 && arcade) label=vp_tr("Núcleo arcade…");
             else label=actions[4];
         } else if (f->library_modal==VP_LIBRARY_MODAL_CORES) {
             const VpArcadeCore *core=vp_arcade_core((size_t)index);
-            label=core!=NULL?core->label:"Automático";
+            label=core!=NULL?core->label:vp_tr("Automático");
         } else {
             if (index==0) label=f->app->library_filters.show_hidden?filters[0]:filters[1];
             else if (index==1) label=f->app->library_filters.downloaded_only?filters[2]:filters[3];
@@ -792,7 +816,7 @@ static void render_library_modal(const VpUiFrame *f) {
             round_rect(r.x,r.y,r.w,r.h,12,C(40,56,86,255));
             round_rect(r.x+2,r.y+14,3,r.h-28,1,C(113,208,255,255));
         }
-        vp_ui_text(f->font,VP_TYPE_SETTINGS_ROW,selected,r.x+18,r.y+33,r.w-36,primary,label);
+        vp_ui_text(f->font,VP_TYPE_SETTINGS_ROW,selected,r.x+18,r.y+33,r.w-36,primary,vp_tr(label));
     }
     dpad(card.x+36,hint_y);
     text(f,VP_TYPE_FOOTER,card.x+55,hint_y+5,76,secondary,"Elegir");
@@ -813,7 +837,7 @@ static void footer(const VpUiFrame *f) {
     bool roms=f->app->active_screen==VP_SCREEN_LIBRARY && f->app->library_level==VP_LEVEL_ROMS && f->visible_count;
     bool downloads=f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_DOWNLOADS;
     bool connection=f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_integration_open && f->settings_integration==VP_INTEGRATION_ROMM && f->settings_section==VP_SETTINGS_INTEGRATIONS;
-    const char *action=roms?"Descargar":"Abrir";
+    const char *action=roms?vp_tr("Descargar"):vp_tr("Abrir");
     VpUiRect r={24,492,912,42};
     round_rect(r.x-1,r.y-1,r.w+2,r.h+2,22,C(233,244,255,150));
     round_rect(r.x,r.y,r.w,r.h,21,C(194,215,255,120));
@@ -825,14 +849,14 @@ static void footer(const VpUiFrame *f) {
     vita2d_draw_line(341,502,341,524,C(116,146,206,120));
     if (roms) {
         const VpItem *item=&f->app->catalog.items[f->visible[f->selected_position]];
-        if (item->installed) action="Jugar";
-        else if (item->source==VP_SOURCE_HOMEBREW) action="Instalar";
+        if (item->installed) action=vp_tr("Jugar");
+        else if (item->source==VP_SOURCE_HOMEBREW) action=vp_tr("Instalar");
     }
-    if (downloads) action="Cancelar / Reintentar";
+    if (downloads) action=vp_tr("Cancelar / Reintentar");
     if (f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_APPEARANCE)
-        action=f->settings_field==VP_UI_APPEARANCE_MOTION_SLOT?"Activar / Desactivar":
-               f->settings_field==VP_UI_APPEARANCE_TEXT_COLOR_SLOT?"Cambiar color":"Aplicar fondo";
-    if (f->app->active_screen==VP_SCREEN_SETTINGS && !f->settings_detail) action="Seleccionar";
+        action=f->settings_field==VP_UI_APPEARANCE_MOTION_SLOT?vp_tr("Activar / Desactivar"):
+               f->settings_field==VP_UI_APPEARANCE_TEXT_COLOR_SLOT?vp_tr("Cambiar color"):vp_tr("Aplicar fondo");
+    if (f->app->active_screen==VP_SCREEN_SETTINGS && !f->settings_detail) action=vp_tr("Seleccionar");
     if (roms) {
         button(0,360,513); text(f,VP_TYPE_FOOTER,377,518,100,C(12,32,76,255),action);
         button(3,490,513); text(f,VP_TYPE_FOOTER,507,518,62,C(12,32,76,255),"Vista");
@@ -854,6 +878,25 @@ static void footer(const VpUiFrame *f) {
             button(3,815,513); text(f,VP_TYPE_FOOTER,832,518,102,C(12,32,76,255),"Guardar");
         }
     }
+}
+
+static void language_selector(const VpUiFrame *f) {
+    VpUiRect panel={180,120,600,320};
+    size_t i;
+    vita2d_draw_rectangle(0,0,960,544,C(5,11,28,235));
+    round_rect(panel.x,panel.y,panel.w,panel.h,20,C(15,26,55,255));
+    text(f,VP_TYPE_PAGE_TITLE,panel.x+30,178,panel.w-60,wall_primary,vp_tr("Elige tu idioma"));
+    paragraph(f,VP_TYPE_PAGE_SUBTITLE,panel.x+30,208,panel.w-60,2,wall_muted,
+              vp_tr("Selecciona el idioma para continuar."));
+    for (i=0;i<(size_t)VP_LANG_COUNT;i++) {
+        VpUiRect r=vp_ui_language_option_rect(i);
+        glass(r,(int)i==f->language_selector_option,true);
+        text(f,VP_TYPE_SETTINGS_ROW,r.x+24,r.y+38,r.w-48,wall_primary,vp_language_label(language_options[i]));
+    }
+    text(f,VP_TYPE_FOOTER,350,452,260,wall_muted,vp_tr("X para confirmar"));
+    if (f->language_selector_error)
+        text(f,VP_TYPE_DESCRIPTION,300,486,360,C(245,165,151,255),
+             vp_tr("No se pudo guardar el idioma"));
 }
 
 void vp_ui_render(const VpUiFrame *f) {
@@ -884,9 +927,10 @@ void vp_ui_render(const VpUiFrame *f) {
         if (age < 4) {
             unsigned int a=(unsigned int)(235*fmaxf(0,fminf(1,(4-age)*2)));
             round_rect(636,64,296,54,14,C(29,52,104,a));
-            vp_ui_paragraph(f->font,VP_TYPE_DESCRIPTION,648,85,272,2,alpha(C(250,252,255,255),a),last_notice);
+            paragraph(f,VP_TYPE_DESCRIPTION,648,85,272,2,alpha(C(250,252,255,255),a),last_notice);
         }
     }
+    if (f->language_selector_active) language_selector(f);
 }
 
 void vp_ui_shutdown(void) {
