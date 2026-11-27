@@ -25,6 +25,9 @@ typedef struct {
     int settings_section, settings_field;
     bool settings_detail, settings_integration_open;
     int settings_integration;
+    bool language_selector_active;
+    int language_selector_option;
+    bool language_selector_error;
     bool steamgrid_configured;
     const char *image_service_host;
     VpConnectionState steamgrid_state, image_service_state;

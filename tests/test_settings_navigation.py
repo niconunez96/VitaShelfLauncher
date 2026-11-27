@@ -371,6 +371,8 @@ int main(void) {
     assert(settings_field==3);
     handle_settings_input(&app,SCE_CTRL_CIRCLE);
     handle_settings_input(&app,SCE_CTRL_DOWN);
+    assert(settings_section==VP_SETTINGS_LANGUAGE);
+    handle_settings_input(&app,SCE_CTRL_DOWN);
     assert(settings_section==VP_SETTINGS_ABOUT);
     handle_settings_input(&app,SCE_CTRL_CROSS);
     handle_settings_input(&app,SCE_CTRL_TRIANGLE);

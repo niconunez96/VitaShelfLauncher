@@ -35,6 +35,7 @@ typedef enum {
     VP_SETTINGS_INTEGRATIONS,
     VP_SETTINGS_DOWNLOADS,
     VP_SETTINGS_APPEARANCE,
+    VP_SETTINGS_LANGUAGE,
     VP_SETTINGS_ABOUT,
     VP_SETTINGS_COUNT
 } VpSettingsSection;
@@ -112,6 +113,7 @@ int vp_ui_touch_library_panel_row(float progress, int x, int y,
 VpUiRect vp_ui_wallpaper_tile(size_t slot);
 VpUiRect vp_ui_wallpaper_motion_row(void);
 VpUiRect vp_ui_text_color_row(void);
+VpUiRect vp_ui_language_option_rect(size_t slot);
 int vp_ui_touch_appearance_slot(int x, int y);
 const VpUiWallpaper *vp_ui_wallpaper(int index);
 const VpUiTextColor *vp_ui_text_color(int index);

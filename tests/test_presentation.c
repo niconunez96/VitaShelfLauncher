@@ -217,15 +217,16 @@ int main(void) {
         assert(vp_ui_touch_list_slot(r.x,r.y)==(int)i);
         assert(vp_ui_touch_list_slot(r.x+r.w,r.y)==-1);
     }
-    assert(VP_SETTINGS_INTEGRATIONS==0 && VP_SETTINGS_DOWNLOADS==1 && VP_SETTINGS_ABOUT==3);
-    assert(VP_SETTINGS_COUNT==4);
+    assert(VP_SETTINGS_INTEGRATIONS==0 && VP_SETTINGS_DOWNLOADS==1 &&
+           VP_SETTINGS_LANGUAGE==3 && VP_SETTINGS_ABOUT==4);
+    assert(VP_SETTINGS_COUNT==5);
     for (i=0;i<VP_SETTINGS_COUNT;i++) {
         VpUiRect r=vp_ui_settings_row(i);
         assert(vp_ui_touch_settings_slot(r.x,r.y)==(int)i);
         assert(vp_ui_touch_settings_slot(r.x+r.w-1,r.y+r.h-1)==(int)i);
         assert(vp_ui_touch_settings_slot(r.x+r.w,r.y)==-1);
     }
-    assert(vp_ui_touch_settings_slot(310,348)==-1);
+    assert(vp_ui_touch_settings_slot(310,348)==VP_SETTINGS_ABOUT);
     for (i=0;i<VP_UI_APPEARANCE_SLOT_COUNT;i++) {
         VpUiRect r=i<VP_UI_WALLPAPER_COUNT?vp_ui_wallpaper_tile(i):
             i==VP_UI_APPEARANCE_TEXT_COLOR_SLOT?vp_ui_text_color_row():vp_ui_wallpaper_motion_row();

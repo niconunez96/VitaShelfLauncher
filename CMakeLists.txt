@@ -37,6 +37,7 @@ if(DEFINED ENV{VITASDK})
   set(VITA_VERSION "01.00")
 
   add_executable(vitashelflauncher
+    src/core/i18n.c
     src/vita/main.c
     src/vita/local_library.c
     src/vita/catalog_cache.c

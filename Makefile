@@ -3,10 +3,17 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude
 CORE = src/core/vitashelflauncher.c src/core/vita_titles.c src/core/integrations.c src/core/library_preferences.c
 TEST = build/test_core
 
-.PHONY: test test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
+.PHONY: test test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
 
-test: $(TEST) test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation
+test: $(TEST) test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation
 	$(TEST)
+
+test-i18n: build/test_i18n
+	build/test_i18n
+
+build/test_i18n: src/core/i18n.c include/i18n.h tests/test_i18n.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) src/core/i18n.c tests/test_i18n.c -o $@
 
 test-preferences: build/test_library_preferences
 	build/test_library_preferences
