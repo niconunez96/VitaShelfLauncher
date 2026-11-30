@@ -379,6 +379,17 @@ VpUiRect vp_ui_library_panel_core_row(size_t slot, float progress) {
     return r;
 }
 
+VpUiRect vp_ui_state_remote(void) { VpUiRect r={64,104,832,124}; return r; }
+VpUiRect vp_ui_state_slot(size_t slot) {
+    VpUiRect r={64+(int)slot*212,276,196,164};
+    return r;
+}
+int vp_ui_touch_state_row(int x,int y) {
+    if (inside(vp_ui_state_remote(),x,y)) return 0;
+    for (size_t i=0;i<4;i++) if (inside(vp_ui_state_slot(i),x,y)) return (int)i+1;
+    return -1;
+}
+
 int vp_ui_touch_library_panel_row(float progress, int x, int y,
                                   VpLibraryModal modal, int rows) {
     int slot;

@@ -22,7 +22,8 @@ typedef enum {
     VP_LIBRARY_MODAL_NONE,
     VP_LIBRARY_MODAL_ACTIONS,
     VP_LIBRARY_MODAL_FILTERS,
-    VP_LIBRARY_MODAL_CORES
+    VP_LIBRARY_MODAL_CORES,
+    VP_LIBRARY_MODAL_SAVESTATES
 } VpLibraryModal;
 #define VP_LIBRARY_ACTIONS_ROWS 3
 #define VP_LIBRARY_ACTIONS_ARCADE_ROWS 4
@@ -115,7 +116,11 @@ VpUiRect vp_ui_library_panel(float progress);
 VpUiRect vp_ui_library_panel_row(size_t slot, float progress);
 VpUiRect vp_ui_library_panel_core_row(size_t slot, float progress);
 int vp_ui_touch_library_panel_row(float progress, int x, int y,
-                                  VpLibraryModal modal, int rows);
+                                   VpLibraryModal modal, int rows);
+VpUiRect vp_ui_state_remote(void);
+VpUiRect vp_ui_state_slot(size_t slot);
+/* 0 remote card, 1..4 local slots; -1 outside. */
+int vp_ui_touch_state_row(int x, int y);
 VpUiRect vp_ui_wallpaper_tile(size_t slot);
 VpUiRect vp_ui_wallpaper_motion_row(void);
 VpUiRect vp_ui_text_color_row(void);

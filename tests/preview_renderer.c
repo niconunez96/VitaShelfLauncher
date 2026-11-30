@@ -392,6 +392,37 @@ static void check_library_controls(VpUiFrame *frame,VpApp *app,cairo_surface_t *
     frame->library_modal=VP_LIBRARY_MODAL_NONE;
 }
 
+static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const char *directory) {
+    static VpStateScreen screen;
+    screen.ready=true; screen.row=1; screen.remote.count=1;
+    strcpy(screen.paths.core_name,"gpSP");
+    strcpy(screen.remote.states[0].name,"Game-20261130.state");
+    strcpy(screen.remote.states[0].emulator,"gpsp");
+    strcpy(screen.remote.states[0].updated_at,"2026-11-30T12:34:00Z");
+    screen.local[0].exists=true;
+    strcpy(screen.local[0].updated_at,"2026-11-30 12:34:00");
+    frame->library_modal=VP_LIBRARY_MODAL_SAVESTATES; frame->states=&screen;
+    settle(frame);
+    assert(strstr(frame_text,"Sincronizar estados\n") && strstr(frame_text,"RomM — 1 de 1\n"));
+    assert(strstr(frame_text,"Ranura 0\n") && strstr(frame_text,"Ranura 3\n") && strstr(frame_text,"Ranura vacía\n"));
+    assert(strstr(frame_text,"Subir estado\n") && strstr(frame_text,"Descargar estado\n"));
+    if (directory) {
+        char path[1024]; (void)snprintf(path,sizeof(path),"%s/savestate-sync.png",directory);
+        assert(!cairo_surface_write_to_png(canvas,path));
+    }
+    for (int operation=0;operation<2;operation++) {
+        screen.confirm=operation?VP_STATE_OP_PUSH:VP_STATE_OP_PULL;
+        settle(frame);
+        assert(strstr(frame_text,"Confirmar\n") && strstr(frame_text,"Cancelar\n"));
+        assert(strstr(frame_text,operation?"¿Subir la ranura 0?\n":"¿Descargar en la ranura 0?\n"));
+        if (directory) {
+            char path[1024]; (void)snprintf(path,sizeof(path),"%s/savestate-%s-confirm.png",directory,operation?"push":"pull");
+            assert(!cairo_surface_write_to_png(canvas,path));
+        }
+    }
+    frame->states=NULL; frame->library_modal=VP_LIBRARY_MODAL_NONE;
+}
+
 static void check_hidden_cards(VpUiFrame *frame,VpApp *app,cairo_surface_t *canvas,const char *directory) {
     const VpView views[]={VP_VIEW_GRID,VP_VIEW_LIST,VP_VIEW_CAROUSEL};
     const char *names[]={"grid","list","carousel"};
@@ -701,6 +732,7 @@ int main(int argc,char **argv) {
         if (argc>1) { char path[1024]; (void)snprintf(path,sizeof(path),"%s/%s.png",argv[1],cases[c]); assert(!cairo_surface_write_to_png(canvas,path)); }
     }
     check_hidden_cards(&frame,&app,canvas,argc>1?argv[1]:NULL);
+    check_savestate_modal(&frame,canvas,argc>1?argv[1]:NULL);
     check_carousel_motion(&frame,&app,canvas,argc>1?argv[1]:NULL);
     check_touch_scroll(&frame,&app,canvas);
     check_console_material(&frame,&app,canvas,argc>1?argv[1]:NULL);

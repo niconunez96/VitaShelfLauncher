@@ -1,0 +1,83 @@
+#include "savestates.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static void invalid(const char *json) {
+    VpStateList list;
+    memset(&list, 0xff, sizeof(list));
+    assert(!vp_states_parse(json, "7", &list));
+    assert(list.count == 0 && !list.truncated && !list.states[0].id[0]);
+}
+
+int main(void) {
+    VpStateList list;
+    VpItem item = {0};
+    char url[1024], name[VP_TEXT], many[16000], truncated[1024];
+    size_t i, used;
+    const char *valid = "[{\"id\":2,\"rom_id\":7,\"file_name\":\"Caf\\u00e9 \\ud83c\\udfae\","
+        "\"updated_at\":\"2026-01-01T10:00:00+02:00\",\"emulator\":null,\"screenshot\":null,"
+        "\"extra\":{\"id\":99,\"name\":\"bait \\\"id\\\":1\"}},"
+        "{\"id\":3,\"rom_id\":7,\"updated_at\":\"2026-01-01T09:00:00Z\","
+        "\"emulator\":\"gpSP\",\"screenshot\":{\"id\":12,\"download_url\":\"https://evil/x\"}},"
+        "{\"id\":4,\"rom_id\":70,\"updated_at\":\"2026-01-02T00:00:00Z\"}]";
+    assert(vp_states_parse(valid, "7", &list));
+    assert(list.count == 2 && !list.truncated && !strcmp(list.states[0].id,"3"));
+    assert(!strcmp(list.states[0].screenshot_id,"12") && !strcmp(list.states[0].emulator,"gpSP"));
+    assert(!strcmp(list.states[1].name,"Caf\xc3\xa9 \xf0\x9f\x8e\xae"));
+    assert(!list.states[1].emulator[0] && !list.states[1].screenshot_id[0]);
+    assert(vp_states_parse(valid,"8",&list) && list.count == 0);
+    assert(vp_states_parse("[{\"id\":1,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\",\"missing_from_fs\":true}]","7",&list));
+    assert(list.states[0].missing);
+    for (i=0; i<strlen(valid); i++) {
+        memcpy(truncated,valid,i); truncated[i]=0; invalid(truncated);
+    }
+    invalid("{}"); invalid("[null]"); invalid("[{},]"); invalid("[] trailing");
+    invalid("[{\"id\":1,\"rom_id\":7,\"updated_at\":\"2026-02-30T00:00:00Z\"}]");
+    invalid("[{\"id\":\"../1\",\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\"}]");
+    invalid("[{\"nested\":{\"id\":1,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\"}}]");
+    invalid("[{\"id\":1,\"id\":2,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\"}]");
+    invalid("[{\"id\":1,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\",\"screenshot\":{\"nested\":{\"id\":8}}}]");
+    invalid("[{\"id\":1,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\",\"x\":\"\\ud800\"}]");
+    invalid("[{\"id\":1,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\",\"x\":01}]");
+    invalid("[{\"id\":1,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:00Z\",\"emulator\":false}]");
+    used=(size_t)snprintf(many,sizeof(many),"[");
+    for (i=0;i<40;i++) used+=(size_t)snprintf(many+used,sizeof(many)-used,
+        "%s{\"id\":%zu,\"rom_id\":7,\"updated_at\":\"2026-01-01T00:00:%02zuZ\"}",i?",":"",i+1,i);
+    (void)snprintf(many+used,sizeof(many)-used,"]");
+    assert(vp_states_parse(many,"7",&list) && list.count==32 && list.truncated);
+    assert(!strcmp(list.states[0].id,"40") && !strcmp(list.states[31].id,"9"));
+    assert(vp_states_list_url("https://host/romm/","7",url,sizeof(url)));
+    assert(!strcmp(url,"https://host/romm/api/states?rom_id=7"));
+    assert(vp_states_content_url("https://host/romm/api","12",url,sizeof(url)));
+    assert(!strcmp(url,"https://host/romm/api/states/12/content"));
+    assert(vp_states_upload_url("http://localhost:8080","7","Snes9x 2005+%",url,sizeof(url)));
+    assert(!strcmp(url,"http://localhost:8080/api/states?rom_id=7&emulator=Snes9x%202005%2B%25"));
+    assert(!vp_states_list_url("https://u@host","7",url,sizeof(url)));
+    assert(!vp_states_list_url("https://host/?x=1","7",url,sizeof(url)));
+    assert(!vp_states_list_url("https://host/#x","7",url,sizeof(url)));
+    assert(!vp_states_list_url("https://host\n","7",url,sizeof(url)));
+    assert(!vp_states_list_url("file:///tmp","7",url,sizeof(url)));
+    assert(!vp_states_content_url("https://host","https://evil",url,sizeof(url)));
+    assert(!vp_states_list_url("https://host","1&rom_id=2",url,sizeof(url)));
+    assert(!vp_states_list_url("https://host","7",url,8));
+    assert(vp_states_core_matches("Snes9x 2005","snes9x2005"));
+    assert(vp_states_core_matches("gpSP","gpsp"));
+    assert(!vp_states_core_matches("Snes9x 2005 Plus","snes9x2005"));
+    assert(!vp_states_core_matches("","gpsp"));
+    assert(!vp_states_core_matches("RetroArch","gpsp"));
+    strcpy(item.launch_target,"ux0:data/roms/A Game.zip");
+    strcpy(item.title,"../../Untrusted title");
+    assert(vp_states_upload_name(&item,123,name,sizeof(name)));
+    assert(!strcmp(name,"A_Game-123.state"));
+    assert(vp_states_upload_name(&item,124,url,sizeof(url)) && strcmp(name,url));
+    assert(!vp_states_upload_name(&item,123,name,4));
+    if (vp_states_list_url("https://:","7",url,sizeof(url)) ||
+        vp_states_list_url("https://host:bad","7",url,sizeof(url)) ||
+        vp_states_list_url("https://host:65536","7",url,sizeof(url)) ||
+        vp_states_list_url("https://host/a\"b","7",url,sizeof(url))) {
+        fputs("invalid URL authority/path accepted\n",stderr); return 1;
+    }
+    puts("savestates: ok");
+    return 0;
+}

@@ -19,6 +19,7 @@ PREFIX = r"""
 #include "vita_titles.h"
 #include "ui_presentation.h"
 #include "i18n.h"
+#include "savestate_sync.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +35,15 @@ static char cached_platform[VP_TEXT];
 static VpPlatformGroup platform_groups[VP_MAX_LIBRARY_GROUPS];
 static size_t platform_group_count, visible_count_cache, visible_indexes[VP_MAX_ITEMS];
 static VpLibraryModal library_modal;
+static VpStateScreen state_screen;
+static VpItem state_item;
+static unsigned long state_generation;
+static bool state_textures_dirty;
+static int state_requests;
+static VpStateOperation last_state_operation;
+static bool state_job_start(VpStateOperation operation) {
+    state_requests++; last_state_operation=operation; return true;
+}
 static bool information_open;
 static size_t information_item;
 static VpUiRect information_anchor;
@@ -174,6 +184,28 @@ int main(int argc,char **argv) {
         strcpy(app.catalog.items[1].platform,"snes"); library_modal=VP_LIBRARY_MODAL_ACTIONS;
         assert(library_modal_rows()==3);
         puts("arcade-cores: PASS");
+    } else if (!strcmp(argv[1],"savestate-actions")) {
+        app.library_level=VP_LEVEL_ROMS; strcpy(app.active_platform,"snes"); app.selected_item=1;
+        app.catalog.items[1].installed=true; app.catalog.items[1].kind=VP_KIND_ROM;
+        strcpy(romm_config.token,"fixture"); refresh_catalog_view_cache(&app);
+        library_modal=VP_LIBRARY_MODAL_ACTIONS; library_modal_row=2;
+        assert(library_modal_rows()==4);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_SAVESTATES && state_requests==1);
+        assert(last_state_operation==VP_STATE_OP_LIST && state_item.remote_id[0]);
+        state_screen.ready=true; state_screen.busy=false; state_screen.local[0].exists=true;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(state_screen.confirm==VP_STATE_OP_PUSH && state_requests==1);
+        handle_library_modal_input(SCE_CTRL_CROSS); /* Default Cancel, no request. */
+        assert(state_screen.confirm==VP_STATE_OP_NONE && state_requests==1);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        handle_library_modal_input(SCE_CTRL_LEFT);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(state_requests==2 && last_state_operation==VP_STATE_OP_PUSH);
+        assert(touch_navigation_pressed(65,277)==0 && state_screen.row==1);
+        handle_library_modal_input(SCE_CTRL_CIRCLE);
+        assert(library_modal==VP_LIBRARY_MODAL_ACTIONS);
+        puts("savestate-actions: PASS");
     } else if (!strcmp(argv[1],"download")) {
         app.library_filters.downloaded_only=true; refresh_catalog_view_cache(&app);
         assert(platform_group_count==2); complete_download(); refresh_catalog_view_cache(&app);
@@ -215,7 +247,7 @@ class LibraryStateTests(unittest.TestCase):
         end = SOURCE.index("\n                if (pressed & SCE_CTRL_CIRCLE)", start)
         shortcuts = "static void shortcuts(unsigned int pressed) {\n" + SOURCE[start:end] + "\n}\n"
         functions = "\n".join(body(s) for s in (
-            "static int library_modal_rows(", "static bool write_library_preference_line(",
+            "static bool item_has_savestates(", "static int library_modal_rows(", "static bool write_library_preference_line(",
             "static bool save_library_preferences(", "static bool load_library_preferences(",
             "static void refresh_catalog_view_cache(", "static void close_library_modal(",
             "static size_t arcade_core_index(", "static void open_library_modal(",
@@ -230,7 +262,8 @@ class LibraryStateTests(unittest.TestCase):
         cls.binary = cls.directory / "library-state"
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
                         "-x", "c", "-", "src/core/vitashelflauncher.c", "src/core/vita_titles.c",
-                        "src/core/library_preferences.c", "src/vita/ui_presentation.c", "src/core/i18n.c",
+                         "src/core/library_preferences.c", "src/vita/ui_presentation.c", "src/core/i18n.c",
+                         "src/core/savestates.c", "src/vita/savestate_session.c",
                     "-lm", "-o", str(cls.binary)],
                        cwd=ROOT, input=PREFIX + functions + shortcuts + download + touch + CASES, text=True, check=True)
 
@@ -246,6 +279,9 @@ class LibraryStateTests(unittest.TestCase):
 
     def test_roundtrip_resync_and_filters(self):
         self.assertEqual(self.run_case("roundtrip"), "roundtrip: PASS\n")
+
+    def test_savestate_action_and_default_cancel_do_not_transfer(self):
+        self.assertEqual(self.run_case("savestate-actions"), "savestate-actions: PASS\n")
 
     def test_failed_save_preserves_bytes(self):
         self.run_case("save")

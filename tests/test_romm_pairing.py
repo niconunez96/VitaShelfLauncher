@@ -38,6 +38,8 @@ class RommPairingTests(unittest.TestCase):
 #include "ui_presentation.h"
 #include "integrations.h"
 #include "i18n.h"
+#include "savestate_sync.h"
+#include <time.h>
 #include <pthread.h>
 #include <assert.h>
 #include <stdarg.h>
@@ -47,6 +49,10 @@ static bool sync_cover_metadata(VpApp *app);
 static VpApp app;
 static VpRommConfig romm_config;
 static VpHomebrewConfig homebrew_config;
+static VpStateOperation state_requested;
+static VpStateScreen state_screen;
+static VpLaunchConfig launch_config;
+static char retroarch_root[VP_STATE_PATH];
 static VpRommConnection romm_connection={.revision=7,.state=VP_ROMM_INVALID_TOKEN};
 static VpDownloadQueue download_queue;
 static unsigned long integration_revision=1;
