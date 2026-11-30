@@ -169,7 +169,6 @@ static const VpTranslation translations[] = {
     {"Subir estado", "Upload state"},
     {"Descargar estado", "Download state"},
     {"Actualizar", "Refresh"},
-    {"Cruceta: elegir ranura. En RomM, izquierda/derecha cambia el estado.", "D-pad: choose slot. On RomM, left/right changes the state."},
     {"¿Descargar en la ranura %u?", "Download into slot %u?"},
     {"¿Subir la ranura %u?", "Upload slot %u?"},
     {"Reemplazará esta ranura local. El estado de RomM no cambiará.", "This replaces the local slot. The RomM state stays unchanged."},

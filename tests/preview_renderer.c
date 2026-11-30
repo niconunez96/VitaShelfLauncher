@@ -27,6 +27,8 @@ static bool checking_panel;
 static vita2d_texture *button_atlas;
 static struct { int kind; float x,y; } button_draws[32];
 static size_t button_draw_count;
+static size_t state_dpad_arrows;
+static int state_choose_y;
 static vita2d_texture *star_texture;
 static vita2d_texture *information_texture;
 static size_t information_draws;
@@ -76,6 +78,8 @@ void vita2d_draw_fill_circle(float x,float y,float r,unsigned int c) {
     assert(r>=0); source(c); cairo_arc(cr,x,y,r,0,6.283185307); cairo_fill(cr);
 }
 void vita2d_draw_line(float x,float y,float xx,float yy,unsigned int c) {
+    if (x>=67 && x<=93 && xx>=67 && xx<=93 && y>=475 && y<=501 && yy>=475 && yy<=501)
+        state_dpad_arrows++;
     source(c); cairo_set_line_width(cr,1); cairo_move_to(cr,x,y); cairo_line_to(cr,xx,yy); cairo_stroke(cr);
 }
 static void sync_texture(const vita2d_texture *t) {
@@ -165,6 +169,7 @@ int vita2d_font_text_width(vita2d_font *font,unsigned int size,const char *s) {
 }
 int vita2d_font_draw_text(vita2d_font *font,int x,int y,unsigned int color,unsigned int size,const char *s) {
     int width=vita2d_font_text_width(font,size,s);
+    if (!strcmp(s,"Elegir") || !strcmp(s,"Choose")) state_choose_y=y;
     assert((size>=16 && size<=30) || (size==10 && !strcmp(s,"SELECT")));
     if (!(x>=0 && y>=0 && x+width<=960 && y<=544)) {
         fprintf(stderr,"Text overflow x=%d y=%d width=%d: %s\n",x,y,width,s); abort();
@@ -189,6 +194,7 @@ static void settle(VpUiFrame *frame) {
     for (i=0;i<45;i++) {
         struct timespec pause={0,2000000};
         pool_used=0; frame_text[0]='\0'; button_draw_count=0;
+        state_dpad_arrows=0; state_choose_y=-1;
         favorite_heading_draws=favorite_card_draws=0;
         information_draws=0;
         vp_ui_prepare(frame); clear_canvas(); vp_ui_render(frame); nanosleep(&pause,NULL);
@@ -406,6 +412,15 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
     assert(strstr(frame_text,"Sincronizar estados\n") && strstr(frame_text,"RomM — 1 de 1\n"));
     assert(strstr(frame_text,"Ranura 0\n") && strstr(frame_text,"Ranura 3\n") && strstr(frame_text,"Ranura vacía\n"));
     assert(strstr(frame_text,"Subir estado\n") && strstr(frame_text,"Descargar estado\n"));
+    assert(state_dpad_arrows==8 && state_choose_y==493);
+    assert(!strstr(frame_text,"Cruceta: elegir ranura.") && !strstr(frame_text,"D-pad: choose slot."));
+    for (int kind=0;kind<4;kind++) {
+        const int expected_x[]={216,804,410,624};
+        bool found=false;
+        for (size_t i=0;i<button_draw_count;i++)
+            if (button_draws[i].kind==kind && button_draws[i].x==expected_x[kind] && button_draws[i].y==488) found=true;
+        assert(found);
+    }
     if (directory) {
         char path[1024]; (void)snprintf(path,sizeof(path),"%s/savestate-sync.png",directory);
         assert(!cairo_surface_write_to_png(canvas,path));

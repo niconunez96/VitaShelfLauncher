@@ -203,6 +203,16 @@ int main(int argc,char **argv) {
         handle_library_modal_input(SCE_CTRL_CROSS);
         assert(state_requests==2 && last_state_operation==VP_STATE_OP_PUSH);
         assert(touch_navigation_pressed(65,277)==0 && state_screen.row==1);
+        assert(touch_navigation_pressed(80,488)==0); /* D-pad hint is not an upload action. */
+        assert(touch_navigation_pressed(193,488)==0);
+        assert(touch_navigation_pressed(194,488)==SCE_CTRL_CROSS);
+        assert(touch_navigation_pressed(387,488)==SCE_CTRL_CROSS);
+        assert(touch_navigation_pressed(388,488)==SCE_CTRL_SQUARE);
+        assert(touch_navigation_pressed(601,488)==SCE_CTRL_SQUARE);
+        assert(touch_navigation_pressed(602,488)==SCE_CTRL_TRIANGLE);
+        assert(touch_navigation_pressed(781,488)==SCE_CTRL_TRIANGLE);
+        assert(touch_navigation_pressed(782,488)==SCE_CTRL_CIRCLE);
+        assert(touch_navigation_pressed(896,488)==0);
         handle_library_modal_input(SCE_CTRL_CIRCLE);
         assert(library_modal==VP_LIBRARY_MODAL_ACTIONS);
         puts("savestate-actions: PASS");

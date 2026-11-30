@@ -851,11 +851,11 @@ static void render_savestate_modal(const VpUiFrame *f) {
     else if (s->remote.count && s->remote.states[s->remote_selected].emulator[0]) {
         text(f,VP_TYPE_DESCRIPTION,64,463,832,secondary,vp_tr("Usa el mismo núcleo y una versión de estado compatible."));
     }
-    button(0,80,488); text(f,VP_TYPE_FOOTER,100,493,150,primary,vp_tr("Subir estado"));
-    button(2,274,488); text(f,VP_TYPE_FOOTER,294,493,198,primary,vp_tr("Descargar estado"));
-    button(3,518,488); text(f,VP_TYPE_FOOTER,538,493,158,primary,vp_tr("Actualizar"));
-    button(1,736,488); text(f,VP_TYPE_FOOTER,756,493,140,primary,vp_tr("Volver"));
-    text(f,VP_TYPE_DESCRIPTION,64,526,832,secondary,vp_tr("Cruceta: elegir ranura. En RomM, izquierda/derecha cambia el estado."));
+    dpad(80,488); text(f,VP_TYPE_FOOTER,100,493,76,secondary,vp_tr("Elegir"));
+    button(0,216,488); text(f,VP_TYPE_FOOTER,236,493,140,primary,vp_tr("Subir estado"));
+    button(2,410,488); text(f,VP_TYPE_FOOTER,430,493,160,primary,vp_tr("Descargar estado"));
+    button(3,624,488); text(f,VP_TYPE_FOOTER,644,493,120,primary,vp_tr("Actualizar"));
+    button(1,804,488); text(f,VP_TYPE_FOOTER,824,493,72,primary,vp_tr("Volver"));
     if (s->confirm!=VP_STATE_OP_NONE) {
         bool pull=s->confirm==VP_STATE_OP_PULL;
         vita2d_draw_rectangle(0,0,960,544,C(0,0,0,190));

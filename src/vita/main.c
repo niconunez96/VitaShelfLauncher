@@ -3118,10 +3118,10 @@ static unsigned int touch_navigation_pressed(int x, int y) {
                 return 0; /* Selecting a local slot must not start an upload. */
             }
             if (y>=464 && y<508) {
-                if (x>=64 && x<254) return SCE_CTRL_CROSS;
-                if (x>=254 && x<498) return SCE_CTRL_SQUARE;
-                if (x>=498 && x<708) return SCE_CTRL_TRIANGLE;
-                if (x>=708 && x<896) return SCE_CTRL_CIRCLE;
+                if (x>=194 && x<388) return SCE_CTRL_CROSS;
+                if (x>=388 && x<602) return SCE_CTRL_SQUARE;
+                if (x>=602 && x<782) return SCE_CTRL_TRIANGLE;
+                if (x>=782 && x<896) return SCE_CTRL_CIRCLE;
             }
             return vp_ui_touch_back(x,y)?SCE_CTRL_CIRCLE:0;
         }
