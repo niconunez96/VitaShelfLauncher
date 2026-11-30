@@ -40,6 +40,16 @@ static const VpLanguage language_options[VP_LANG_COUNT]={VP_LANG_ES,VP_LANG_EN};
 static VpUiConsoleMotion console_motion;
 static VpUiCarouselMotion carousel_motion;
 static bool carousel_touch_scrolling;
+/* Snapshot of actual drawn cover geometry, in painter order, for front-touch. */
+static VpUiInfoTarget information_targets[VP_UI_GRID_WINDOW];
+static size_t information_count;
+
+int vp_ui_touch_information(int x,int y,VpUiRect *anchor) {
+    int hit=vp_ui_information_hit(information_targets,information_count,x,y);
+    if (hit<0) return -1;
+    *anchor=vp_ui_information_icon(information_targets[hit].cover);
+    return (int)information_targets[hit].item;
+}
 
 int vp_ui_touch_platform(int x,int y) { return vp_ui_console_motion_touch(&console_motion,x,y); }
 float vp_ui_scroll_origin(VpLibraryLevel level) {
@@ -246,7 +256,7 @@ static const char *heading_asset(const VpUiFrame *f) {
 }
 
 void vp_ui_prepare(const VpUiFrame *f) {
-    static const char *common[]={"focus","ui_buttons","ui_library","ui_store","ui_settings","ui_download","ui_check","ui_star","ui_psx"};
+    static const char *common[]={"ui_info","focus","ui_buttons","ui_library","ui_store","ui_settings","ui_download","ui_check","ui_star","ui_psx"};
     size_t i;
     bool platforms=f->app->active_screen==VP_SCREEN_LIBRARY && f->app->library_level==VP_LEVEL_PLATFORMS;
     bool carousel=f->app->active_screen==VP_SCREEN_LIBRARY && f->app->library_level==VP_LEVEL_ROMS &&
@@ -407,6 +417,20 @@ static void cover(vita2d_texture *texture,const VpItem *item,VpUiRect r,unsigned
     if (item->hidden) hidden_overlay(r);
 }
 
+static void information_icon(VpUiRect cover,size_t item) {
+    VpUiRect r=vp_ui_information_icon(cover);
+    vita2d_texture *texture=asset("ui_info");
+    round_rect(r.x,r.y,r.w,r.h,22,C(12,25,52,240));
+    if (texture) fit(texture,r.x+6,r.y+6,r.w-12,r.h-12,0xffffffffu);
+    else {
+        /* Keep the control identifiable while loading, or if its PNG is missing. */
+        vita2d_draw_fill_circle(r.x+r.w/2.f,r.y+13,2.5f,C(245,248,255,255));
+        round_rect(r.x+r.w/2.f-2,r.y+20,4,13,2,C(245,248,255,255));
+    }
+    if (information_count<VP_UI_GRID_WINDOW)
+        information_targets[information_count++]=(VpUiInfoTarget){cover,item};
+}
+
 static void carousel_card(const VpUiFrame *f,int position,int base) {
     size_t index=vp_ui_wrap_index(base+position,f->visible_count);
     VpUiRect r;
@@ -418,6 +442,7 @@ static void carousel_card(const VpUiFrame *f,int position,int base) {
     cover(f->covers[position+VP_UI_CAROUSEL_REACH],&f->app->catalog.items[f->visible[index]],r,tint);
     if (position) vita2d_draw_rectangle(r.x,r.y+r.h+4,r.w,18,C(148,175,233,35));
     else focus(r);
+    information_icon(r,f->visible[index]);
 }
 
 static void carousel_cards(const VpUiFrame *f,int base) {
@@ -464,8 +489,9 @@ static void roms(const VpUiFrame *f) {
                 }
                 focus(r);
             }
-            if (item->favorite) icon("ui_star",r.x+r.w-25,r.y+5,20);
+            if (item->favorite) icon("ui_star",r.x+r.w-26,r.y+56,20);
             icon(item->installed?"ui_check":"ui_download",r.x+5,r.y+5,19);
+            information_icon(r,f->visible[i]);
         }
         vita2d_disable_clipping();
     } else if (f->app->active_view==VP_VIEW_LIST) {
@@ -488,6 +514,7 @@ static void roms(const VpUiFrame *f) {
         if ((float)pos>=scroll && (float)pos<scroll+VP_UI_LIST_PAGE)
             round_rect(36,174+(int)lroundf(((float)pos-scroll)*54.f),5,44,2,C(28,94,203,210));
         cover(f->selected_cover,selected,hero,0xffffffffu); focus(hero);
+        information_icon(hero,f->visible[pos]);
         text(f,VP_TYPE_HERO_TITLE,620,203,300,wall_primary,selected->title);
         tag(f,620,218,86,vp_ui_platform_label(selected->platform));
         paragraph(f,VP_TYPE_DESCRIPTION,620,269,292,8,wall_muted,
@@ -909,8 +936,20 @@ static void language_selector(const VpUiFrame *f) {
               vp_tr("No se pudo guardar el idioma"));
 }
 
+static void information_popover(const VpUiFrame *f) {
+    char rows[VP_UI_INFORMATION_ROWS][VP_TEXT];
+    size_t count=vp_ui_information_rows(&f->app->catalog.items[f->information_item],rows);
+    VpUiRect r=vp_ui_information_panel(f->information_anchor,count);
+    round_rect(r.x+3,r.y+4,r.w,r.h,12,C(0,0,0,100));
+    round_rect(r.x,r.y,r.w,r.h,12,C(12,25,52,250));
+    if (!count) text(f,VP_TYPE_DESCRIPTION,r.x+14,r.y+30,r.w-28,C(230,238,255,255),"No information available.");
+    for (size_t i=0;i<count;i++)
+        text(f,VP_TYPE_DESCRIPTION,r.x+14,r.y+30+(int)i*26,r.w-28,C(245,248,255,255),rows[i]);
+}
+
 void vp_ui_render(const VpUiFrame *f) {
     unsigned long long now=sceKernelGetProcessTimeWide();
+    information_count=0;
     bg=cached_color(f->app->theme.background,C(53,75,124,255),0);
     surface=cached_color(f->app->theme.surface,C(141,169,230,255),1);
     ink=cached_color(f->app->theme.text,C(250,252,255,255),2);
@@ -928,6 +967,9 @@ void vp_ui_render(const VpUiFrame *f) {
     else empty(f,"ui_store","Próximamente","Tu biblioteca y RomM siguen disponibles con L / R.");
     footer(f);
     if (f->library_modal!=VP_LIBRARY_MODAL_NONE) render_library_modal(f);
+    else if (f->information_open && f->information_item<f->app->catalog.count &&
+             f->app->active_screen==VP_SCREEN_LIBRARY && f->app->library_level==VP_LEVEL_ROMS)
+        information_popover(f);
     if (f->notice_id != last_notice_id) {
         last_notice_id=f->notice_id;
         (void)snprintf(last_notice,sizeof(last_notice),"%s",f->app->notice); notice_at=now;

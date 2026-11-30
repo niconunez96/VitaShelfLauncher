@@ -18,6 +18,18 @@ Screenshots captured in Vita3K.
 | --- | --- | --- |
 | ![Grid view](docs/images/vitashelf-roms-grid.png) | ![List view](docs/images/vitashelf-roms-list.png) | ![Carousel view](docs/images/vitashelf-roms-carousel.png) |
 
+### Game information
+
+Tap the information icon at the top-right of a game cover to see its available
+RomM metadata: size, genre, players, release year, region, and language. In list
+view, use the icon on the large selected-game cover. Tap again or press Circle to
+close; scrolling or changing views also closes the popover. Information is saved
+with the catalog for offline use; sync RomM again to populate older catalogs.
+Missing fields are omitted. Sizes use decimal KB/MB/GB. Playtime is not tracked.
+Cover taps select games but never download or launch them. Press the physical
+`X` button or tap the download/play action in the bottom bar to activate the
+selected game.
+
 ### RomM connection
 
 ![RomM connection settings](docs/images/vitashelf-romm-connection.png)

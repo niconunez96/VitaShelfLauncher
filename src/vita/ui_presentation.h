@@ -6,6 +6,12 @@
 #include "vitashelflauncher.h"
 
 typedef struct { int x, y, w, h; } VpUiRect;
+typedef struct { VpUiRect cover; size_t item; } VpUiInfoTarget;
+#define VP_UI_INFORMATION_ROWS 6
+VpUiRect vp_ui_information_icon(VpUiRect cover);
+VpUiRect vp_ui_information_panel(VpUiRect anchor, size_t rows);
+int vp_ui_information_hit(const VpUiInfoTarget *targets, size_t count, int x, int y);
+size_t vp_ui_information_rows(const VpItem *item, char rows[VP_UI_INFORMATION_ROWS][VP_TEXT]);
 typedef struct { const char *asset; uint32_t rgb; } VpUiPlatform;
 typedef struct { int motion_ms, radius, wallpaper_alpha; } VpUiAppearance;
 typedef struct { int wallpaper; int text_color; bool animated; } VpUiPreferences;

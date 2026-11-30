@@ -2,6 +2,7 @@
 import hashlib
 from pathlib import Path
 import subprocess
+import struct
 import tempfile
 import unittest
 
@@ -18,6 +19,7 @@ typedef struct {
  VpSource source; VpKind kind; bool installed,favorite,multi_file; unsigned long last_played;
 } V1;
 typedef struct { V1 prefix; char background_url[VP_URL]; } V2;
+typedef struct { V2 prefix; bool hidden; } V3;
 static VpCatalog actual;
 int main(int argc,char **argv) {
  assert(argc==4); int version=atoi(argv[2]);
@@ -28,10 +30,14 @@ int main(int argc,char **argv) {
    old.prefix.favorite=(i%2)!=0; old.prefix.installed=true; old.prefix.last_played=100+i;
    strcpy(old.background_url,"https://example.test/hero.png");
    if(version<3) assert(fwrite(&old,version==1?sizeof(V1):sizeof(V2),1,f)==1);
-   else { memcpy(&actual.items[i],&old,sizeof(old)); actual.items[i].hidden=true; }
+    else if(version==3) { V3 v3={0}; v3.prefix=old; v3.hidden=true;
+     assert(fwrite(&v3,sizeof(v3),1,f)==1); }
+    else { memcpy(&actual.items[i],&old,sizeof(old)); actual.items[i].hidden=true;
+     actual.items[i].has_size=true; actual.items[i].size_bytes=5368709120ULL;
+     strcpy(actual.items[i].genres,"Action"); }
   }
   size_t count=VP_MAX_ITEMS;
-  if(version==3) { actual.count=count; assert(fwrite(&actual,sizeof(actual),1,f)==1); }
+   if(version==4) { actual.count=count; assert(fwrite(&actual,sizeof(actual),1,f)==1); }
   else assert(fwrite(&count,sizeof(count),1,f)==1);
   assert(!fclose(f)); return 0;
  }
@@ -42,7 +48,12 @@ int main(int argc,char **argv) {
   for(size_t i=0;i<actual.count;i++) { char id[VP_TEXT]; snprintf(id,sizeof(id),"romm:%zu",i);
    assert(!strcmp(id,actual.items[i].id) && actual.items[i].favorite==((i%2)!=0));
    assert(actual.items[i].installed && actual.items[i].last_played==100+i);
-   assert(actual.items[i].hidden==(version==3));
+    assert(actual.items[i].hidden==(version>=3));
+    assert(actual.items[i].has_size==(version==4));
+    assert(actual.items[i].size_bytes==(version==4?5368709120ULL:0));
+    assert(!strcmp(actual.items[i].genres,version==4?"Action":""));
+    assert(!actual.items[i].players[0] && !actual.items[i].release_year);
+    assert(!actual.items[i].regions[0] && !actual.items[i].languages[0]);
    assert(!strcmp(actual.items[i].background_url,version==1?"":"https://example.test/hero.png"));
   }
  } else assert(!valid);
@@ -75,13 +86,18 @@ class CacheCompatibilityTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), before)
 
     def test_legacy_and_current_full_catalogues(self):
-        for version in (1, 2, 3):
+        for version in (1, 2, 3, 4):
             with self.subTest(version=version):
                 path = self.directory / f"v{version}.cache"
                 subprocess.run([str(self.binary), str(path), str(version), "write"], check=True)
                 self.run_reader(path, version, True)
                 original = path.read_bytes()
                 path.write_bytes(original[:100])
+                self.run_reader(path, version, False)
+                path.write_bytes(original[:-1])
+                self.run_reader(path, version, False)
+                count_size = struct.calcsize("@N")
+                path.write_bytes(original[:-count_size] + struct.pack("@N", 257))
                 self.run_reader(path, version, False)
                 path.write_bytes(original)
                 self.run_reader(path, 99, False)

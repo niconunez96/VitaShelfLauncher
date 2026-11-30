@@ -1,6 +1,7 @@
 #include "vitashelflauncher.h"
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,6 +98,168 @@ static bool vp_json_flag(const char *object, const char *object_end, const char 
     char value[8];
     if (!vp_json_value(object, object_end, key, value, sizeof(value))) return false;
     return strcmp(value, "true") == 0;
+}
+
+/* Metadata uses immediate object members, never substring/recursive key matches.
+ * Keep the legacy provider field reader unchanged for existing import behavior. */
+static const char *vp_metadata_token_end(const char *p, const char *end) {
+    if (p >= end) return NULL;
+    if (*p == '"') {
+        for (p++; p < end; p++) {
+            if (*p == '\\') { if (++p >= end) return NULL; }
+            else if (*p == '"') return p + 1;
+        }
+        return NULL;
+    }
+    if (*p == '{' || *p == '[') {
+        unsigned int depth = 1;
+        for (p++; p < end; p++) {
+            if (*p == '"') {
+                p = vp_metadata_token_end(p, end);
+                if (!p) return NULL;
+                p--;
+            } else if (*p == '{' || *p == '[') depth++;
+            else if ((*p == '}' || *p == ']') && --depth == 0) return p + 1;
+        }
+        return NULL;
+    }
+    while (p < end && !isspace((unsigned char)*p) && *p != ',' && *p != '}' && *p != ']') p++;
+    return p;
+}
+
+static const char *vp_metadata_member(const char *object, const char *end, const char *key,
+                                       const char **value_end) {
+    const char *p = vp_skip_space(object);
+    size_t length = strlen(key);
+    if (p >= end || *p++ != '{') return NULL;
+    while ((p = vp_skip_space(p)) < end && *p != '}') {
+        const char *key_end, *value, *next;
+        if (*p != '"' || !(key_end = vp_metadata_token_end(p, end))) return NULL;
+        value = vp_skip_space(key_end);
+        if (value >= end || *value++ != ':') return NULL;
+        value = vp_skip_space(value);
+        next = vp_metadata_token_end(value, end);
+        if (!next || next == value) return NULL;
+        if ((size_t)(key_end - p) == length + 2 && !memcmp(p + 1, key, length)) {
+            *value_end = next;
+            return value;
+        }
+        p = vp_skip_space(next);
+        if (p >= end || *p++ != ',') return NULL;
+    }
+    return NULL;
+}
+
+static bool vp_metadata_uint(const char *p, const char *end, unsigned long long *result) {
+    unsigned long long n = 0;
+    if (!p || p == end || (end - p > 1 && *p == '0')) return false;
+    for (; p < end; p++) {
+        unsigned int digit = (unsigned int)(*p - '0');
+        if (digit > 9 || n > (ULLONG_MAX - digit) / 10) return false;
+        n = n * 10 + digit;
+    }
+    *result = n;
+    return true;
+}
+
+static bool vp_metadata_string(const char *p, const char *end, char *text, size_t capacity) {
+    size_t used = 0;
+    if (!p || end - p < 2 || *p++ != '"' || end[-1] != '"') return false;
+    while (p < end - 1) {
+        unsigned int c = (unsigned char)*p++;
+        bool unicode = false;
+        if (c == '\\') {
+            if (p >= end - 1) return false;
+            c = (unsigned char)*p++;
+            if (c == 'u') {
+                unsigned int i;
+                unicode = true;
+                c = 0;
+                for (i = 0; i < 4; i++) {
+                    unsigned int digit;
+                    if (p >= end - 1 || !isxdigit((unsigned char)*p)) return false;
+                    digit = isdigit((unsigned char)*p) ? (unsigned int)(*p - '0') :
+                            (unsigned int)(tolower((unsigned char)*p) - 'a' + 10);
+                    c = c * 16 + digit; p++;
+                }
+                if (c >= 0xD800 && c <= 0xDFFF) return false;
+            } else if (c != '"' && c != '\\' && c != '/') return false;
+        }
+        if (c < 0x20) return false;
+        if (!unicode || c < 0x80) {
+            if (used + 1 < capacity) text[used++] = (char)c;
+        } else if (c < 0x800) {
+            if (used + 2 < capacity) {
+                text[used++] = (char)(0xC0 | (c >> 6)); text[used++] = (char)(0x80 | (c & 63));
+            }
+        } else if (used + 3 < capacity) {
+            text[used++] = (char)(0xE0 | (c >> 12));
+            text[used++] = (char)(0x80 | ((c >> 6) & 63)); text[used++] = (char)(0x80 | (c & 63));
+        }
+    }
+    text[used] = '\0';
+    return true;
+}
+
+static void vp_metadata_array(const char *object, const char *end, const char *key,
+                              char *text, size_t capacity) {
+    const char *limit, *p = vp_metadata_member(object, end, key, &limit);
+    char joined[96] = "", part[96];
+    size_t used = 0;
+    if (!p || *p++ != '[') return;
+    while ((p = vp_skip_space(p)) < limit && *p != ']') {
+        const char *next = vp_metadata_token_end(p, limit);
+        size_t length;
+        if (!next || !vp_metadata_string(p, next, part, sizeof(part))) return;
+        length = strlen(part);
+        if (length && used + (used ? 2 : 0) + length < capacity) {
+            if (used) { joined[used++] = ','; joined[used++] = ' '; }
+            memcpy(joined + used, part, length + 1); used += length;
+        }
+        p = vp_skip_space(next);
+        if (p < limit && *p == ']') break;
+        if (p >= limit || *p++ != ',') return;
+    }
+    vp_copy(text, capacity, joined);
+}
+
+static void vp_romm_metadata(const char *object, const char *end, VpItem *item) {
+    const char *limit = NULL, *value, *metadata_end = NULL, *metadata;
+    unsigned long long milliseconds;
+    value = vp_metadata_member(object, end, "fs_size_bytes", &limit);
+    item->has_size = vp_metadata_uint(value, limit, &item->size_bytes);
+    vp_metadata_array(object, end, "regions", item->regions, sizeof(item->regions));
+    vp_metadata_array(object, end, "languages", item->languages, sizeof(item->languages));
+    metadata = vp_metadata_member(object, end, "metadatum", &metadata_end);
+    if (!metadata || *metadata != '{') return;
+    vp_metadata_array(metadata, metadata_end, "genres", item->genres, sizeof(item->genres));
+    value = vp_metadata_member(metadata, metadata_end, "player_count", &limit);
+    if (!vp_metadata_string(value, limit, item->players, sizeof(item->players))) item->players[0] = '\0';
+    value = vp_metadata_member(metadata, metadata_end, "first_release_date", &limit);
+    /* UTC calendar arithmetic avoids 32-bit time_t overflow and local timezone drift.
+     * RomM 5.3.1 metadatum timestamps are Unix milliseconds, not seconds. */
+    if (value && *value == '-' && vp_metadata_uint(value + 1, limit, &milliseconds) &&
+        milliseconds <= 62135596800000ULL) {
+        unsigned long long days = milliseconds / 86400000ULL + (milliseconds % 86400000ULL != 0);
+        unsigned int year = 1970;
+        while (days) {
+            unsigned int length;
+            year--;
+            length = 365 + (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
+            if (days <= length) break;
+            days -= length;
+        }
+        item->release_year = year;
+    } else if (vp_metadata_uint(value, limit, &milliseconds) && milliseconds < 253402300800000ULL) {
+        unsigned long long days = milliseconds / 86400000ULL;
+        unsigned int year = 1970;
+        for (;;) {
+            unsigned int length = 365 + (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
+            if (days < length) break;
+            days -= length; year++;
+        }
+        item->release_year = year;
+    }
 }
 
 /* RomM exposes its already-hosted game artwork as merged_screenshots. Only
@@ -1323,7 +1486,10 @@ static bool vp_import_items(VpCatalog *catalog, const char *json, VpSource sourc
             !vp_json_value(cursor, end, "cover_url", item.cover_url, sizeof(item.cover_url))) {
             (void)vp_json_value(cursor, end, "url_cover", item.cover_url, sizeof(item.cover_url));
         }
-        if (source==VP_SOURCE_ROMM) vp_romm_artwork(cursor,end,&item);
+        if (source==VP_SOURCE_ROMM) {
+            vp_romm_artwork(cursor,end,&item);
+            vp_romm_metadata(cursor,end,&item);
+        }
         if (vp_catalog_add(catalog, &item) != NULL) imported++;
         cursor = end;
     }
@@ -1570,6 +1736,7 @@ static bool vp_romm_import_page(VpCatalog *catalog, const char *json, size_t *it
             !vp_json_value(cursor, object_end, "cover_url", item.cover_url, sizeof(item.cover_url)))
             (void)vp_json_value(cursor, object_end, "url_cover", item.cover_url, sizeof(item.cover_url));
         vp_romm_artwork(cursor,object_end,&item);
+        vp_romm_metadata(cursor,object_end,&item);
         if (vp_catalog_add(catalog, &item) != NULL) imported++;
         cursor = object_end;
     }

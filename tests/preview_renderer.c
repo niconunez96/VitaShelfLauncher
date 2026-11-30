@@ -28,6 +28,8 @@ static vita2d_texture *button_atlas;
 static struct { int kind; float x,y; } button_draws[32];
 static size_t button_draw_count;
 static vita2d_texture *star_texture;
+static vita2d_texture *information_texture;
+static size_t information_draws;
 static bool checking_favorites;
 static size_t favorite_heading_draws,favorite_card_draws;
 static _Alignas(16) unsigned char pool[1024*1024];
@@ -90,6 +92,7 @@ static void sync_texture(const vita2d_texture *t) {
 }
 void vita2d_draw_texture_tint_part_scale(const vita2d_texture *t,float x,float y,float tx,float ty,float w,float h,float sx,float sy,unsigned int tint) {
     assert(t&&t->surface&&sx>0&&sy>0);
+    if (t==information_texture) information_draws++;
     if (checking_favorites && t==star_texture) {
         if (y<148) {
             assert(w*sx<=32 && h*sy<=32);
@@ -126,6 +129,7 @@ vita2d_texture *vita2d_load_PNG_file(const char *path) {
     t->w=cairo_image_surface_get_width(t->surface); t->h=cairo_image_surface_get_height(t->surface);
     if (strstr(path,"ui_buttons.png")) button_atlas=t;
     if (strstr(path,"ui_star.png")) star_texture=t;
+    if (strstr(path,"ui_info.png")) information_texture=t;
     textures++; return t;
 }
 vita2d_texture *vita2d_create_empty_texture(unsigned int w,unsigned int h) {
@@ -186,6 +190,7 @@ static void settle(VpUiFrame *frame) {
         struct timespec pause={0,2000000};
         pool_used=0; frame_text[0]='\0'; button_draw_count=0;
         favorite_heading_draws=favorite_card_draws=0;
+        information_draws=0;
         vp_ui_prepare(frame); clear_canvas(); vp_ui_render(frame); nanosleep(&pause,NULL);
     }
 }
@@ -435,6 +440,21 @@ static void check_hidden_cards(VpUiFrame *frame,VpApp *app,cairo_surface_t *canv
         app->catalog.items[0].hidden=false;
         settle(frame); cairo_surface_flush(canvas);
         assert(!memcmp(snapshot,cairo_image_surface_get_data(canvas),bytes));
+        {
+            VpUiRect button=vp_ui_information_icon(card),anchor;
+            assert(vp_ui_touch_information(button.x+16,button.y+16,&anchor)==0);
+            assert(!memcmp(&button,&anchor,sizeof(button)));
+            assert(vp_ui_touch_information(card.x+10,card.y+card.h/2,&anchor)==-1);
+            app->catalog.items[0].has_size=true; app->catalog.items[0].size_bytes=3000000;
+            strcpy(app->catalog.items[0].genres,"Adventure");
+            frame->information_open=true; frame->information_item=0; frame->information_anchor=button;
+            settle(frame);
+            assert(strstr(frame_text,"Size: 3 MB\n") && strstr(frame_text,"Genre: Adventure\n"));
+            assert(!strstr(frame_text,"Hours played"));
+            frame->information_open=false; settle(frame);
+            assert(!strstr(frame_text,"Size: 3 MB\n"));
+            app->catalog.items[0].has_size=false; app->catalog.items[0].genres[0]='\0';
+        }
     }
     free(snapshot);
 }
@@ -561,6 +581,31 @@ int main(int argc,char **argv) {
         vp_ui_text(&typefaces,VP_TYPE_GRID_TITLE,false,0,40,400,0xffffffffu,"A title\nwith an unexpected line break");
         assert(strchr(last_text,'\n')==NULL);
     }
+    /* Cold library entry must show a glyph before visiting Settings, including
+     * an identifiable fallback when the information PNG cannot be loaded. */
+    app.library_level=VP_LEVEL_ROMS;
+    for (int absent=0;absent<2;absent++) for (int view=0;view<3;view++) {
+        VpUiRect card,button,anchor;
+        vp_ui_shutdown(); information_texture=NULL;
+        assert(vp_ui_backdrop_init());
+        unavailable_asset=absent?"ui_info.png":NULL;
+        app.active_view=(VpView)view;
+        settle(&frame);
+        card=view==VP_VIEW_GRID?vp_ui_scrolled_grid_tile(0,0):
+            view==VP_VIEW_LIST?(VpUiRect){382,160,212,262}:vp_ui_carousel_tile(0);
+        button=vp_ui_information_icon(card);
+        assert(vp_ui_touch_information(button.x+button.w/2,button.y+button.h/2,&anchor)==0);
+        if (!absent) assert(information_texture && information_draws>0);
+        else {
+            cairo_surface_flush(canvas);
+            assert(!information_texture && brightness(image_pixel(cairo_image_surface_get_data(canvas),
+                cairo_image_surface_get_stride(canvas),button.x+button.w/2,button.y+13))>650);
+        }
+    }
+    vp_ui_shutdown(); information_texture=NULL; unavailable_asset=NULL;
+    assert(vp_ui_backdrop_init());
+    app.active_view=VP_VIEW_GRID;
+    app.library_level=VP_LEVEL_PLATFORMS;
     check_favorites_icon(&frame,&app,canvas,argc>1?argv[1]:NULL);
     check_library_controls(&frame,&app,canvas,argc>1?argv[1]:NULL);
     for (c=0;c<sizeof(cases)/sizeof(cases[0]);c++) {

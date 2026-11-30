@@ -351,6 +351,13 @@ static int library_modal_rows(void) {
 }
 static VpUiConsoleMotion console_motion;
 static int vp_ui_touch_platform(int x,int y) { return vp_ui_console_motion_touch(&console_motion,x,y); }
+static bool information_open;
+static size_t information_item;
+static VpUiRect information_anchor;
+static int vp_ui_touch_information(int x,int y,VpUiRect *anchor) {
+    *anchor=(VpUiRect){556,166,32,32};
+    return x>=556 && x<588 && y>=166 && y<198 ? 2 : -1;
+}
 static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
 static bool save_ok=true;
 static int saves;
@@ -570,8 +577,12 @@ int main(void) {
     assert(touch_navigation_pressed(row.x+row.w/2,row.y+row.h/2)==0);
     assert(app.selected_platform==6);
     app.library_level=VP_LEVEL_ROMS; app.active_view=VP_VIEW_LIST;
+    app.catalog.count=3; app.installation_armed=true;
+    assert(touch_navigation_pressed(570,180)==0 && information_open && information_item==2);
+    assert(!app.installation_armed && information_anchor.x==556);
+    assert(touch_navigation_pressed(366,513)==0 && !information_open); /* consumes outside tap */
     assert(library_modal_progress()==1.f);
-    assert(touch_navigation_pressed(366,513)==SCE_CTRL_CROSS);
+    assert(touch_navigation_pressed(366,513)==SCE_CTRL_CROSS); /* explicit bottom-bar action */
     assert(touch_navigation_pressed(490,513)==SCE_CTRL_TRIANGLE);
     assert(touch_navigation_pressed(575,513)==SCE_CTRL_SQUARE);
     assert(touch_navigation_pressed(714,513)==SCE_CTRL_SELECT);
@@ -593,7 +604,7 @@ int main(void) {
     for (size_t i=0;i<8;i++) visible_indexes[i]=20+i;
     app.selected_item=25;
     row=vp_ui_list_row(0);
-    assert(touch_navigation_pressed(row.x+10,row.y+10)==SCE_CTRL_CROSS);
+    assert(touch_navigation_pressed(row.x+10,row.y+10)==0 && app.selected_item==25);
     row=vp_ui_list_row(1);
     assert(touch_navigation_pressed(row.x+10,row.y+10)==0 && app.selected_item==26);
     row=vp_ui_list_row(4);
@@ -602,9 +613,13 @@ int main(void) {
     for (size_t i=0;i<12;i++) visible_indexes[i]=30+i;
     app.selected_item=35;
     row=vp_ui_tile(0);
-    assert(touch_navigation_pressed(row.x+10,row.y+10)==SCE_CTRL_CROSS);
+    assert(touch_navigation_pressed(row.x+10,row.y+10)==0 && app.selected_item==35);
     row=vp_ui_tile(6);
     assert(touch_navigation_pressed(row.x+10,row.y+10)==0 && app.selected_item==41);
+    app.active_view=VP_VIEW_CAROUSEL;
+    assert(touch_navigation_pressed(480,250)==0); /* selected cover never activates */
+    assert(touch_navigation_pressed(260,250)==SCE_CTRL_LEFT);
+    assert(touch_navigation_pressed(650,250)==SCE_CTRL_RIGHT);
     row=vp_ui_tile(7);
     assert(touch_navigation_pressed(row.x+10,row.y+10)==0 && app.selected_item==41);
     puts("Settings controller/touch navigation, appearance, nested RomM and download actions: PASS");

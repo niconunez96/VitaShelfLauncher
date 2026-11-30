@@ -72,6 +72,13 @@ typedef struct {
     unsigned long last_played;
     char background_url[VP_URL];
     bool hidden;
+    unsigned long long size_bytes;
+    bool has_size;
+    char genres[96];
+    char players[32];
+    unsigned int release_year;
+    char regions[64];
+    char languages[64];
 } VpItem;
 
 typedef struct {

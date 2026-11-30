@@ -49,12 +49,16 @@ typedef struct {
     size_t selected_position;
     int carousel_base;
     vita2d_texture *selected_cover;
+    bool information_open;
+    size_t information_item;
+    VpUiRect information_anchor;
 } VpUiFrame;
 
 void vp_ui_prepare(const VpUiFrame *frame);
 void vp_ui_render(const VpUiFrame *frame);
 void vp_ui_load_theme(const char *ini);
 int vp_ui_touch_platform(int x, int y);
+int vp_ui_touch_information(int x, int y, VpUiRect *anchor);
 float vp_ui_scroll_origin(VpLibraryLevel level);
 void vp_ui_shutdown(void);
 #endif

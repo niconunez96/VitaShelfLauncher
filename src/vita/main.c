@@ -49,7 +49,7 @@
 #define VP_CONFIG_PATH "ux0:data/vitashelflauncher/config.ini"
 #define VP_CATALOG_CACHE_PATH "ux0:data/vitashelflauncher/catalog.cache"
 #define VP_CATALOG_CACHE_PARTIAL "ux0:data/vitashelflauncher/catalog.cache.part"
-#define VP_CATALOG_CACHE_VERSION 3U
+#define VP_CATALOG_CACHE_VERSION 4U
 #define VP_LIBRARY_PREFERENCES_PATH "ux0:data/vitashelflauncher/library.ini"
 #define VP_LIBRARY_PREFERENCES_PARTIAL "ux0:data/vitashelflauncher/library.ini.part"
 #define VP_LIBRARY_PREFERENCES_LINE 1024
@@ -111,6 +111,9 @@ static size_t list_selected=VP_MAX_ITEMS;
 static size_t grid_start;
 static size_t grid_selected=VP_MAX_ITEMS;
 static VpLibraryModal library_modal;
+static bool information_open;
+static size_t information_item;
+static VpUiRect information_anchor;
 static size_t library_modal_row;
 static unsigned long long library_modal_opened_at;
 static float library_modal_progress(void);
@@ -437,7 +440,7 @@ static bool load_catalog_cache(VpApp *app, const VpRommConfig *config) {
     valid = fread(cached_url, 1, sizeof(magic), file) == sizeof(magic) &&
             memcmp(cached_url, magic, sizeof(magic)) == 0 &&
             fread(&version, sizeof(version), 1, file) == 1 &&
-            (version == VP_CATALOG_CACHE_VERSION || version == 1U || version == 2U) &&
+            (version >= 1U && version <= VP_CATALOG_CACHE_VERSION) &&
             fread(cached_url, sizeof(cached_url), 1, file) == 1 &&
             strcmp(cached_url, config->base_url) == 0;
     if (valid) valid=vp_catalog_cache_read(file,version,&cached_catalog);
@@ -2658,6 +2661,9 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
     frame->selected_position = selected_position;
     frame->downloads = &download_queue; frame->download_selection = download_selection;
     frame->library_modal = library_modal; frame->library_modal_row = library_modal_row;
+    frame->information_open = information_open;
+    frame->information_item = information_item;
+    frame->information_anchor = information_anchor;
     frame->library_modal_rows = library_modal_rows();
     frame->library_modal_progress = library_modal_progress();
     frame->settings_section = settings_section; frame->settings_field = settings_field;
@@ -2898,6 +2904,11 @@ static void handle_library_modal_input(unsigned int pressed) {
 static unsigned int touch_navigation_pressed(int x, int y) {
     int slot;
     int screen;
+    if (information_open) {
+        /* Dismissal consumes the tap: never activate the cover underneath. */
+        information_open=false;
+        return 0;
+    }
     if (language_selector_active) {
         for (int option = 0; option < VP_LANG_COUNT; option++) {
             VpUiRect rect = vp_ui_language_selector_option((size_t)option);
@@ -2951,6 +2962,14 @@ static unsigned int touch_navigation_pressed(int x, int y) {
             }
             return SCE_CTRL_CROSS;
         }
+        slot=vp_ui_touch_information(x,y,&information_anchor);
+        if (slot>=0 && (size_t)slot<app.catalog.count) {
+            information_item=(size_t)slot;
+            information_open=true;
+            app.installation_armed=false;
+            return 0;
+        }
+        /* Only the explicit bottom-bar action, not a cover tap, activates a game. */
         if (y>=492 && y<534 && x>=345 && x<475) return SCE_CTRL_CROSS;
         if (y>=492 && y<534 && x>=475 && x<557) return SCE_CTRL_TRIANGLE;
         if (y>=492 && y<534 && x>=557 && x<681) return SCE_CTRL_SQUARE;
@@ -2960,7 +2979,6 @@ static unsigned int touch_navigation_pressed(int x, int y) {
             int offset=vp_ui_touch_carousel_offset(x,y);
             if (offset<0) return SCE_CTRL_LEFT;
             if (offset>0 && offset<99) return SCE_CTRL_RIGHT;
-            if (!offset) return SCE_CTRL_CROSS;
             return 0;
         }
         slot = app.active_view == VP_VIEW_GRID ? vp_ui_touch_tile_slot(x, y) : vp_ui_touch_list_slot(x, y);
@@ -2973,7 +2991,7 @@ static unsigned int touch_navigation_pressed(int x, int y) {
                 vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
                 return 0;
             }
-            return SCE_CTRL_CROSS;
+            return 0;
         }
         return 0;
     }
@@ -3300,6 +3318,8 @@ int main(void) {
         pressed = pad.buttons & ~previous;
         previous = pad.buttons;
         if (pressed || catalog_view_cache_dirty) {
+            if (information_open && (pressed & SCE_CTRL_CIRCLE)) pressed &= ~SCE_CTRL_CIRCLE;
+            information_open=false;
             touch_gesture.dragging=touch_gesture.settling=false;
             if (touch_gesture.active) touch_gesture.cancelled=true;
         }
@@ -3318,6 +3338,7 @@ int main(void) {
             touch_gesture.dragging=touch_gesture.settling=false;
             touch_gesture.cancelled=true;
         }
+        if (touch_gesture.dragging || touch_gesture.settling) information_open=false;
         if (pressed & SCE_CTRL_START) {
             (void)pause_active_download(&app, true);
             break;

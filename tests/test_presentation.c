@@ -9,6 +9,38 @@
 static size_t presentation_core_count(void) { return 10; }
 const char *vp_tr(const char *source) { return source; }
 
+static void test_game_information(void) {
+    VpItem item={0};
+    char rows[VP_UI_INFORMATION_ROWS][VP_TEXT];
+    VpUiInfoTarget targets[2]={{{100,160,150,140},7},{{200,160,150,140},9}};
+    VpUiRect icon=vp_ui_information_icon(targets[1].cover),panel;
+    assert(icon.w>=44 && icon.h>=44); /* finger-sized target, not a tiny glyph */
+    assert(vp_ui_information_rows(&item,rows)==0);
+    item.has_size=true; item.size_bytes=3000000;
+    strcpy(item.genres,"Adventure"); strcpy(item.players,"1"); item.release_year=2001;
+    strcpy(item.regions,"USA"); strcpy(item.languages,"English");
+    assert(vp_ui_information_rows(&item,rows)==6);
+    assert(!strcmp(rows[0],"Size: 3 MB"));
+    assert(!strcmp(rows[1],"Genre: Adventure"));
+    assert(!strcmp(rows[2],"Players: 1"));
+    assert(!strcmp(rows[3],"Released: 2001"));
+    assert(!strcmp(rows[4],"Region: USA"));
+    assert(!strcmp(rows[5],"Language: English"));
+    item.size_bytes=5368709120ULL;
+    vp_ui_information_rows(&item,rows); assert(!strcmp(rows[0],"Size: 5.4 GB"));
+    item.size_bytes=0; vp_ui_information_rows(&item,rows); assert(!strcmp(rows[0],"Size: 0 B"));
+    assert(vp_ui_information_hit(targets,2,icon.x,icon.y)==1);
+    assert(vp_ui_information_hit(targets,2,icon.x+icon.w-1,icon.y+icon.h-1)==1);
+    assert(vp_ui_information_hit(targets,2,icon.x+icon.w,icon.y)==-1);
+    icon=vp_ui_information_icon(targets[0].cover);
+    assert(vp_ui_information_hit(targets,2,icon.x,icon.y)==-1); /* covered by the front card */
+    assert(vp_ui_information_hit(targets,0,icon.x,icon.y)==-1);
+    for (int x=0;x<=960;x+=120) for (int y=100;y<=480;y+=38) {
+        panel=vp_ui_information_panel((VpUiRect){x,y,32,32},6);
+        assert(panel.x>=24 && panel.x+panel.w<=936 && panel.y>=148 && panel.y+panel.h<=480);
+    }
+}
+
 static void test_sync_feedback(void) {
     char text[128];
     VpUiSyncStatus status = {.state=VP_SYNC_RUNNING, .operation=VP_SYNC_METADATA,
@@ -428,6 +460,7 @@ int main(void) {
     assert(appearance.motion_ms == 0 && appearance.radius == 12 && appearance.wallpaper_alpha == 85);
     vp_ui_appearance_load(&appearance, "ui_motion_ms=999999999999\nui_radius=1\nui_wallpaper_alpha=-1\n");
     assert(appearance.motion_ms == 0 && appearance.radius == 12 && appearance.wallpaper_alpha == 85);
+    test_game_information();
     puts("presentation tests passed");
     return 0;
 }

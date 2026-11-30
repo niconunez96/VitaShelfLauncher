@@ -11,6 +11,19 @@ CMAKE = (ROOT / "CMakeLists.txt").read_text()
 
 
 class VitaTouchNavigationTests(unittest.TestCase):
+    def test_information_taps_precede_cover_activation_and_dismiss_without_fallthrough(self):
+        handler = MAIN[MAIN.index("static unsigned int touch_navigation_pressed("):MAIN.index("static int touch_coordinate_x(")]
+        self.assertLess(handler.index("if (information_open)"), handler.index("vp_ui_touch_dock_screen"))
+        dismiss = handler[handler.index("if (information_open)"):handler.index("if (language_selector_active)")]
+        self.assertIn("information_open=false", dismiss)
+        self.assertIn("return 0;", dismiss)
+        self.assertLess(handler.index("vp_ui_touch_information"), handler.index("vp_ui_touch_carousel_offset"))
+        self.assertLess(handler.index("vp_ui_touch_information"), handler.index("vp_ui_touch_tile_slot"))
+        self.assertIn("information_item=(size_t)slot", handler)
+        self.assertIn("app.installation_armed=false", handler)
+        self.assertIn("if (touch_gesture.dragging || touch_gesture.settling) information_open=false", MAIN)
+        self.assertIn("pressed &= ~SCE_CTRL_CIRCLE", MAIN)
+
     def test_front_touch_is_started_and_read_from_the_vita_api(self):
         self.assertIn("#include <psp2/touch.h>", MAIN)
         self.assertIn("sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT", MAIN)

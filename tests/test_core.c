@@ -143,6 +143,94 @@ static void test_romm_connection(void) {
     assert(vp_romm_pair_code_enabled(connection.state));
 }
 
+static void test_romm_tooltip_metadata(void) {
+    static VpCatalog direct, paged;
+    const char *payload = "{\"total\":1,\"items\":[{\"id\":987,\"name\":\"Metadata game\","
+        "\"fs_size_bytes\":5368709120,\"regions\":[\"USA\",\"Europe\"],\"languages\":[\"en\",\"fr\"],"
+        "\"metadatum\":{\"genres\":[\"Action\",\"Adventure\"],\"player_count\":\"1-4\","
+        "\"first_release_date\":946684800000}}]}";
+    VpRommConfig config = {.base_url = "https://example.test", .token = "fixture"};
+    FetchLog log = {.payload = payload};
+    VpFetchBackend backend = {fake_fetch, &log};
+    const char *sizes[] = {"0", "18446744073709551615", "-1", "18446744073709551616",
+        "1.5", "1e3", "\"42\"", "null", "true", "01", "12oops"};
+    size_t i;
+    vp_catalog_init(&direct); vp_catalog_init(&paged);
+    assert(vp_romm_import(&direct, strchr(payload, '[')));
+    assert(vp_romm_sync(&paged, &config, backend));
+    assert(log.calls == 1 && direct.count == 1 && paged.count == 1);
+    for (i = 0; i < 2; i++) {
+        VpItem *item = i ? &paged.items[0] : &direct.items[0];
+        assert(item->has_size && item->size_bytes == 5368709120ULL);
+        assert(!strcmp(item->genres, "Action, Adventure"));
+        assert(!strcmp(item->players, "1-4") && item->release_year == 2000);
+        assert(!strcmp(item->regions, "USA, Europe") && !strcmp(item->languages, "en, fr"));
+        assert(!strcmp(item->title, "Metadata game") && !strcmp(item->remote_id, "987"));
+    }
+    for (i = 0; i < sizeof(sizes)/sizeof(sizes[0]); i++) {
+        char json[512];
+        (void)snprintf(json, sizeof(json), "[{\"id\":1,\"name\":\"Size\",\"fs_size_bytes\":%s}]", sizes[i]);
+        vp_catalog_init(&direct); assert(vp_romm_import(&direct, json));
+        assert(direct.items[0].has_size == (i < 2));
+        assert(direct.items[0].size_bytes == (i == 1 ? 18446744073709551615ULL : 0));
+        (void)snprintf(json, sizeof(json), "{\"total\":1,\"items\":[{\"id\":1,\"name\":\"Size\",\"fs_size_bytes\":%s}]}", sizes[i]);
+        log.payload = json; log.calls = 0;
+        vp_catalog_init(&paged); assert(vp_romm_sync(&paged, &config, backend));
+        assert(paged.count == 1 && log.calls == 1);
+        assert(paged.items[0].has_size == direct.items[0].has_size);
+        assert(paged.items[0].size_bytes == direct.items[0].size_bytes);
+    }
+    vp_catalog_init(&direct);
+    assert(vp_romm_import(&direct, "[{\"id\":2,\"name\":\"Missing\"},{\"id\":3,\"name\":\"Scopes\","
+        "\"bait\":\"\\\"fs_size_bytes\\\":99\",\"other\":{\"fs_size_bytes\":42,"
+        "\"metadatum\":{\"genres\":[\"Wrong\"]},\"regions\":[\"Wrong\"]},"
+        "\"genres\":[\"Wrong\"],\"player_count\":\"Wrong\",\"first_release_date\":946684800000,"
+        "\"metadatum\":{\"other\":{\"genres\":[\"Wrong\"],\"player_count\":\"Wrong\"},"
+        "\"first_release_date\":null},\"languages\":\"Wrong\"}]"));
+    assert(direct.count == 2);
+    for (i = 0; i < direct.count; i++) {
+        VpItem *item = &direct.items[i];
+        assert(!item->has_size && !item->size_bytes && !item->release_year);
+        assert(!item->genres[0] && !item->players[0] && !item->regions[0] && !item->languages[0]);
+    }
+    log.payload = "{\"total\":1,\"items\":[{\"id\":3,\"name\":\"Scopes\","
+        "\"bait\":\"\\\"fs_size_bytes\\\":99\",\"other\":{\"fs_size_bytes\":42,"
+        "\"metadatum\":{\"genres\":[\"Wrong\"]},\"regions\":[\"Wrong\"]},"
+        "\"genres\":[\"Wrong\"],\"player_count\":\"Wrong\","
+        "\"metadatum\":{\"other\":{\"genres\":[\"Wrong\"],\"player_count\":\"Wrong\"}},"
+        "\"languages\":[{\"languages\":[\"Wrong\"]}]}]}";
+    log.calls = 0; vp_catalog_init(&paged);
+    assert(vp_romm_sync(&paged, &config, backend) && paged.count == 1 && log.calls == 1);
+    assert(!paged.items[0].has_size && !paged.items[0].size_bytes && !paged.items[0].release_year);
+    assert(!paged.items[0].genres[0] && !paged.items[0].players[0]);
+    assert(!paged.items[0].regions[0] && !paged.items[0].languages[0]);
+    {
+        const char *dates[] = {"0", "946684799999", "4102444800000", "-1", "-315619200000",
+            "253402300800000", "\"946684800000\"", "1.5", "null", "18446744073709551616"};
+        const unsigned int years[] = {1970, 1999, 2100, 1969, 1960, 0, 0, 0, 0, 0};
+        for (i = 0; i < sizeof(years)/sizeof(years[0]); i++) {
+            char json[512];
+            (void)snprintf(json, sizeof(json), "[{\"id\":1,\"name\":\"Year\",\"metadatum\":{\"first_release_date\":%s}}]", dates[i]);
+            vp_catalog_init(&direct); assert(vp_romm_import(&direct, json));
+            assert(direct.items[0].release_year == years[i]);
+        }
+    }
+    vp_catalog_init(&direct);
+    assert(vp_romm_import(&direct, "[{\"id\":1,\"name\":\"Text\",\"metadatum\":{"
+        "\"genres\":[\"Action\",\"R\\u00e9tro\"],\"player_count\":\"1\\\"2\"},"
+        "\"regions\":[\"USA\",42],\"languages\":[]}]"));
+    assert(!strcmp(direct.items[0].genres, "Action, R\xc3\xa9tro"));
+    assert(!strcmp(direct.items[0].players, "1\"2"));
+    assert(!direct.items[0].regions[0] && !direct.items[0].languages[0]);
+    {
+        char json[512], long_text[200];
+        memset(long_text, 'a', sizeof(long_text)-1); long_text[sizeof(long_text)-1] = '\0';
+        (void)snprintf(json, sizeof(json), "[{\"id\":1,\"name\":\"Bounded\",\"metadatum\":{\"genres\":[\"%s\"],\"player_count\":\"%s\"}}]", long_text, long_text);
+        vp_catalog_init(&direct); assert(vp_romm_import(&direct, json));
+        assert(strlen(direct.items[0].genres) == 95 && strlen(direct.items[0].players) == 31);
+    }
+}
+
 static bool fake_transfer(const char *url, const char *bearer_token, const char *destination,
                           VpTransferAction action, void *context) {
     TransferLog *log = context;
@@ -1215,6 +1303,7 @@ int main(void) {
     test_library_navigation();
     test_library_filters();
     test_romm_metadata();
+    test_romm_tooltip_metadata();
     test_romm_null_json_values();
     test_romm_quoted_null_strings_kept();
     test_romm_null_cover_chain_clears();

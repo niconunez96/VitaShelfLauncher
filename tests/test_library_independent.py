@@ -34,6 +34,10 @@ static char cached_platform[VP_TEXT];
 static VpPlatformGroup platform_groups[VP_MAX_LIBRARY_GROUPS];
 static size_t platform_group_count, visible_count_cache, visible_indexes[VP_MAX_ITEMS];
 static VpLibraryModal library_modal;
+static bool information_open;
+static size_t information_item;
+static VpUiRect information_anchor;
+static int vp_ui_touch_information(int x,int y,VpUiRect *anchor) { (void)x;(void)y;(void)anchor;return -1; }
 static bool language_selector_active;
 static int language_selector_option;
 static size_t library_modal_row;
@@ -182,7 +186,7 @@ int main(int argc,char **argv) {
         assert(touch_navigation_pressed(880,513)==0);
         app.library_level=VP_LEVEL_ROMS;
         assert(touch_navigation_pressed(344,513)==0);
-        assert(touch_navigation_pressed(360,513)==SCE_CTRL_CROSS);
+        assert(touch_navigation_pressed(360,513)==SCE_CTRL_CROSS); /* explicit bottom-bar action */
         assert(touch_navigation_pressed(490,513)==SCE_CTRL_TRIANGLE);
         assert(touch_navigation_pressed(575,513)==SCE_CTRL_SQUARE);
         assert(touch_navigation_pressed(714,513)==SCE_CTRL_SELECT);

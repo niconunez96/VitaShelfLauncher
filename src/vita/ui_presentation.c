@@ -157,6 +157,50 @@ bool vp_ui_console_motion_visible(const VpUiConsoleMotion *m, size_t index) {
         (float)index<ceilf(m->scroll)+VP_UI_CONSOLE_PAGE;
 }
 
+VpUiRect vp_ui_information_icon(VpUiRect cover) {
+    return (VpUiRect){cover.x+cover.w-50,cover.y+6,44,44};
+}
+
+int vp_ui_information_hit(const VpUiInfoTarget *targets, size_t count, int x, int y) {
+    if (y<148 || y>=480) return -1;
+    /* Last drawn is frontmost; an obscured icon must never receive a tap. */
+    while (count) {
+        VpUiRect r=targets[--count].cover,icon=vp_ui_information_icon(r);
+        if (x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h)
+            return x>=icon.x && x<icon.x+icon.w && y>=icon.y && y<icon.y+icon.h ? (int)count : -1;
+    }
+    return -1;
+}
+
+VpUiRect vp_ui_information_panel(VpUiRect anchor, size_t rows) {
+    int height=28+26*(int)(rows?rows:1);
+    VpUiRect r={anchor.x+anchor.w-300,anchor.y+anchor.h+8,300,height};
+    if (r.y+r.h>480) r.y=anchor.y-height-8;
+    if (r.y<148) r.y=148;
+    if (r.x<24) r.x=24;
+    if (r.x+r.w>936) r.x=936-r.w;
+    return r;
+}
+
+size_t vp_ui_information_rows(const VpItem *item, char rows[VP_UI_INFORMATION_ROWS][VP_TEXT]) {
+    size_t n=0;
+    if (item->has_size) {
+        const char *unit="B";
+        double value=(double)item->size_bytes;
+        if (value>=1000000000.) { value/=1000000000.; unit="GB"; }
+        else if (value>=1000000.) { value/=1000000.; unit="MB"; }
+        else if (value>=1000.) { value/=1000.; unit="KB"; }
+        if (value==floor(value)) (void)snprintf(rows[n++],VP_TEXT,"%s: %.0f %s",vp_tr("Size"),value,unit);
+        else (void)snprintf(rows[n++],VP_TEXT,"%s: %.1f %s",vp_tr("Size"),value,unit);
+    }
+    if (item->genres[0]) (void)snprintf(rows[n++],VP_TEXT,"%s: %s",vp_tr("Genre"),item->genres);
+    if (item->players[0]) (void)snprintf(rows[n++],VP_TEXT,"%s: %s",vp_tr("Players"),item->players);
+    if (item->release_year) (void)snprintf(rows[n++],VP_TEXT,"%s: %u",vp_tr("Released"),item->release_year);
+    if (item->regions[0]) (void)snprintf(rows[n++],VP_TEXT,"%s: %s",vp_tr("Region"),item->regions);
+    if (item->languages[0]) (void)snprintf(rows[n++],VP_TEXT,"%s: %s",vp_tr("Language"),item->languages);
+    return n;
+}
+
 VpUiRect vp_ui_list_row(size_t slot) {
     VpUiRect r = {64, 170 + (int)slot * 54, 284, 48};
     return r;
