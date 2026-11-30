@@ -53,6 +53,8 @@ static bool romm_check_pending,local_scan_pending;
 static VpConnectionState steamgrid_state,image_service_state;
 static char steamgrid_api_key[VP_TEXT],romm_pair_code[VP_TEXT];
 static int launches,create_error;
+static unsigned long long sceKernelGetProcessTimeWide(void) {return 0;}
+static void vp_vita_log_sync_start(const VpRommConfig *config) {(void)config;}
 static void show_notification(VpApp *app,const char *format,...) {
     va_list args;va_start(args,format);
     vsnprintf(app->notice,sizeof(app->notice),format,args);

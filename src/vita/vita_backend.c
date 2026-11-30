@@ -58,6 +58,35 @@ typedef struct {
     SceUID fd;
 } DownloadFile;
 
+/* Short-lived request handles share one connection cache, so each cover request
+ * reuses the TCP/TLS connection to its origin. Headers and callbacks remain
+ * per-handle, so a bearer token can never carry over to another request. */
+static CURLSH *http_connection_share = NULL;
+
+void vp_vita_http_share_init(void) {
+    if (http_connection_share != NULL) return;
+    http_connection_share = curl_share_init();
+    if (http_connection_share == NULL) return;
+    if (curl_share_setopt(http_connection_share, CURLSHOPT_SHARE,
+                          CURL_LOCK_DATA_CONNECT) != CURLSHE_OK) {
+        (void)curl_share_cleanup(http_connection_share);
+        http_connection_share = NULL;
+    }
+}
+
+void vp_vita_http_share_cleanup(void) {
+    if (http_connection_share == NULL) return;
+    (void)curl_share_cleanup(http_connection_share);
+    http_connection_share = NULL;
+}
+
+static CURL *vp_vita_easy_init_shared(void) {
+    CURL *curl = curl_easy_init();
+    if (curl != NULL && http_connection_share != NULL)
+        (void)curl_easy_setopt(curl, CURLOPT_SHARE, http_connection_share);
+    return curl;
+}
+
 typedef struct {
     SceUID fd;
     size_t used;
@@ -181,6 +210,51 @@ void vp_vita_log_image_event(VpImageLogStage stage, int curl_code, long status, 
     } else {
         (void)fprintf(log, "event=image-service stage=%s\n", stages[stage]);
     }
+    fclose(log);
+}
+
+/* Fixed labels and numeric values only; never log URLs, tokens or response bodies. */
+static void log_http_perf(const VpRommConfig *config, const char *stage,
+                          CURLcode code, long status,
+                          double total_s, double connect_s, double appconnect_s,
+                          unsigned long long bytes) {
+    static unsigned long sequence;
+    FILE *log;
+    if (config == NULL || !config->http_debug) return;
+    (void)sceIoMkdir("ux0:data", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log == NULL) return;
+    (void)fprintf(log, "event=http-perf stage=%s seq=%lu shared=%d reused=%d "
+                       "total_ms=%.3f connect_ms=%.3f tls_ms=%.3f bytes=%llu curl=%d http=%ld\n",
+                  stage, ++sequence, http_connection_share != NULL ? 1 : 0,
+                  (connect_s <= 0.001 && appconnect_s <= 0.001) ? 1 : 0,
+                  total_s * 1000.0, connect_s * 1000.0, appconnect_s * 1000.0,
+                  bytes, (int)code, status);
+    fclose(log);
+}
+
+void vp_vita_log_sync_start(const VpRommConfig *config) {
+    FILE *log;
+    if (config == NULL || !config->http_debug) return;
+    (void)sceIoMkdir("ux0:data", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log == NULL) return;
+    (void)fprintf(log, "event=http-perf stage=sync-start\n");
+    fclose(log);
+}
+
+void vp_vita_log_sync_end(const VpRommConfig *config, unsigned long long elapsed_us,
+                          unsigned long total, unsigned long ready, unsigned long failed) {
+    FILE *log;
+    if (config == NULL || !config->http_debug) return;
+    (void)sceIoMkdir("ux0:data", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log == NULL) return;
+    (void)fprintf(log, "event=http-perf stage=sync-end elapsed_ms=%.3f total=%lu ready=%lu failed=%lu\n",
+                  (double)elapsed_us / 1000.0, total, ready, failed);
     fclose(log);
 }
 
@@ -1475,18 +1549,20 @@ static size_t transform_header_write(char *data, size_t size, size_t count, void
 
 static bool post_transform(const char *url, const SceIoStat *source_stat,
                            const char *authorization, const char *destination,
-                           bool no_redirect, TransformUploadResult *result) {
+                           bool no_redirect, const VpRommConfig *config,
+                           TransformUploadResult *result) {
     CURL *curl = NULL;
     struct curl_slist *headers = NULL;
     DownloadFile upload = {-1};
     DownloadFile output = {-1};
     CURLcode code = CURLE_OK;
+    double total_s = 0.0, connect_s = 0.0, appconnect_s = 0.0;
     bool uploaded = false;
     memset(result, 0, sizeof(*result));
     upload.fd = sceIoOpen(VP_COVER_SOURCE_PATH, SCE_O_RDONLY, 0);
     output.fd = sceIoOpen(destination, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (upload.fd < 0 || output.fd < 0) goto finish;
-    curl = curl_easy_init();
+    curl = vp_vita_easy_init_shared();
     if (curl == NULL) goto finish;
     headers = curl_slist_append(headers, "Content-Type: application/octet-stream");
     if (headers == NULL) goto finish;
@@ -1512,6 +1588,11 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     code = curl_easy_perform(curl);
     (void)curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &result->status);
+    (void)curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_s);
+    (void)curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect_s);
+    (void)curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &appconnect_s);
+    log_http_perf(config, "transform", code, result->status, total_s, connect_s,
+                  appconnect_s, (unsigned long long)source_stat->st_size);
     uploaded = code == CURLE_OK && result->status >= 200 && result->status < 300;
     if (!uploaded) {
         set_last_error(code, result->status, NULL, false);
@@ -1528,11 +1609,13 @@ finish:
 }
 
 static bool transform_image(const char *source_url, const char *bearer_token,
-                              const char *service_url, const char *destination, bool background) {
+                            const char *service_url, const char *destination, bool background,
+                            const VpRommConfig *config) {
     CURL *curl = NULL;
     struct curl_slist *headers = NULL;
     LimitedDownloadFile source = {-1, 0, VP_COVER_SOURCE_LIMIT, false};
     SceIoStat source_stat;
+    double total_s = 0.0, connect_s = 0.0, appconnect_s = 0.0;
     CURLcode result;
     long status = 0;
     bool downloaded = false;
@@ -1548,7 +1631,7 @@ static bool transform_image(const char *source_url, const char *bearer_token,
 
     source.fd = sceIoOpen(VP_COVER_SOURCE_PATH, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (source.fd < 0) return false;
-    curl = curl_easy_init();
+    curl = vp_vita_easy_init_shared();
     if (curl == NULL) goto finish;
     if (bearer_token != NULL && bearer_token[0] != '\0') {
         (void)snprintf(authorization, sizeof(authorization), "Authorization: Bearer %s", bearer_token);
@@ -1567,6 +1650,11 @@ static bool transform_image(const char *source_url, const char *bearer_token,
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     result = curl_easy_perform(curl);
     (void)curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    (void)curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_s);
+    (void)curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect_s);
+    (void)curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &appconnect_s);
+    log_http_perf(config, "source", result, status, total_s, connect_s, appconnect_s,
+                  (unsigned long long)source.used);
     curl_slist_free_all(headers);
     headers = NULL;
     curl_easy_cleanup(curl);
@@ -1607,7 +1695,7 @@ static bool transform_image(const char *source_url, const char *bearer_token,
     for (attempt = 0; attempt < 2; attempt++) {
         TransformUploadResult upload_result;
         downloaded = post_transform(transform_url, &source_stat, authorization,
-                                    destination, official_auth, &upload_result);
+                                    destination, official_auth, config, &upload_result);
         if (downloaded || !official_auth || attempt != 0) break;
         if (upload_result.status == 401) {
             vp_image_session_invalidate();
@@ -1632,14 +1720,14 @@ finish:
 
 bool vp_vita_transform_cover(const char *source_url,const char *bearer_token,
                              const char *service_url,const char *destination,void *context) {
-    (void)context;
-    return transform_image(source_url,bearer_token,service_url,destination,false);
+    return transform_image(source_url,bearer_token,service_url,destination,false,
+                           (const VpRommConfig *)context);
 }
 
 bool vp_vita_transform_background(const char *source_url,const char *bearer_token,
                                   const char *service_url,const char *destination,void *context) {
-    (void)context;
-    return transform_image(source_url,bearer_token,service_url,destination,true);
+    return transform_image(source_url,bearer_token,service_url,destination,true,
+                           (const VpRommConfig *)context);
 }
 
 bool vp_vita_launch_uri(const char *uri) {

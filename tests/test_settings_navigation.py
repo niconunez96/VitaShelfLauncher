@@ -119,12 +119,12 @@ int main(void) {
           "image_proxy_url=http://127.0.0.1:2/image\nhomebrew_catalog=http://127.0.0.1:3/catalog\n"
            "steamgriddb_api_key=steamgrid-fixture\nactive_theme=default\nactive_view=list\nlaunch_psx=RETROVITA:pcsx_rearmed\n"
              "launch_rom.42=RETROVITA:app0:/mame2000_libretro.self\n"
-             "tls_debug=1\ntls12=0\n",file);
+              "tls_debug=1\ntls12=0\nhttp_debug=1\n",file);
 
     assert(!fclose(file));
     vp_launch_config_init(&launch_config);
     load_providers(&app);
-    assert(romm_config.tls_debug && !romm_config.tls12);
+    assert(romm_config.tls_debug && !romm_config.tls12 && romm_config.http_debug);
     assert(app.active_view==VP_VIEW_LIST); /* user view wins over the theme default */
     assert(ui_preferences.wallpaper==0 && ui_preferences.text_color==VP_UI_TEXT_COLOR_WHITE && ui_preferences.animated);
     assert(vp_ui_preferences_set(&ui_preferences,"ui_wallpaper","violet"));
@@ -158,6 +158,7 @@ int main(void) {
     assert(strstr(saved,"launch_rom.42=RETROVITA:app0:/mame2000_libretro.self\n"));
     assert(strstr(saved,"tls_debug=1\n"));
     assert(strstr(saved,"tls12=0\n"));
+    assert(strstr(saved,"http_debug=1\n"));
     assert(strstr(saved,"ui_wallpaper=violet\n"));
     assert(strstr(saved,"ui_text_color=dark\n"));
     assert(!symlink("/dev/full",VP_CONFIG_PATH ".tmp"));
@@ -189,9 +190,9 @@ int main(void) {
         assert(romm_config.tls_debug==debug && romm_config.tls12==tls12);
     }
     file=fopen(VP_CONFIG_PATH,"w"); assert(file);
-    fputs("tls_debug=yes\ntls12=2\n",file); assert(!fclose(file));
+    fputs("tls_debug=yes\ntls12=2\nhttp_debug=yes\n",file); assert(!fclose(file));
     load_providers(&app);
-    assert(!romm_config.tls_debug && !romm_config.tls12);
+    assert(!romm_config.tls_debug && !romm_config.tls12 && !romm_config.http_debug);
     romm_config.tls_debug=true; romm_config.tls12=true;
     assert(!remove(VP_CONFIG_PATH));
     load_providers(&app);

@@ -29,8 +29,34 @@ Run **Test connection**, then open `ux0:data/vitashelflauncher/network.log` in V
 | `errorbuffer_nonempty`, `errorbuffer_result` | Whether curl supplied detail and accepted its buffer (`result=0`). |
 | `rng_ready` | OpenSSL RNG readiness before the request (`1` ready). Never work around failure with predictable randomness. |
 | `os_errno`, `os_errno_result`, `trace_result` | Saved socket error and diagnostic setup/query results; zero socket error does not prove TLS succeeded. |
+| `event=http-perf` | Opt-in timing and reuse records. See [Measure connection reuse](#measure-connection-reuse). |
 
 `curl=35` means TLS negotiation failed; it does not identify the cause by itself. Use a current build: a missing SNI hostname in older builds was resolved by the Vita IPv4 parser compatibility fix. Do not disable certificate or hostname verification.
+
+## Measure connection reuse
+
+`http_debug=1` records timing and connection reuse for cover requests. It is off by default. Close VitaShelf and edit `ux0:data/vitashelflauncher/config.ini`:
+
+```ini
+http_debug=1
+```
+
+1. Relaunch, delete `ux0:data/vitashelflauncher/cache/covers/`, and run **Test connection** once so authentication is warm.
+2. Run **Sync metadata** and wait for the completion toast.
+3. Open `network.log` and compare the first `stage=source` record with later ones.
+4. Close the app, set `http_debug=0`, and relaunch.
+
+| Field | Meaning |
+| --- | --- |
+| `stage=source`, `stage=transform` | RomM source download and Image Service transform request. |
+| `seq` | Request order within one app session. |
+| `shared=1` | The curl handle came from the shared connection cache. |
+| `reused=1` | Connect and TLS times were ~0 ms, so the connection was reused. |
+| `total_ms`, `connect_ms`, `tls_ms` | Request wall time, TCP connect, and TLS handshake. |
+| `bytes`, `curl`, `http` | Payload size, curl result, and HTTP status. No URLs or tokens are logged. |
+| `stage=sync-start`, `stage=sync-end` | Job boundaries; `elapsed_ms`, `total`, `ready`, `failed` summarize the run. |
+
+The first request normally shows `shared=1 reused=0`; later requests should show `reused=1`. Repeated `stage=challenge` or `stage=session` means authentication is not cached, which is separate from connection reuse.
 
 ## Capture TLS details
 
@@ -53,7 +79,7 @@ tls12=0
 3. Close the app, set both switches to `0`, and relaunch.
 4. Delete private captures when no longer needed. Disabling capture does not erase them; logs can grow while enabled.
 
-Only the exact INI value `1` enables a switch. Saves preserve both settings; the old `.enabled` marker files are ignored. RomM requests are not affected by these TLS switches.
+Only the exact INI value `1` enables any switch. Saves preserve all three settings; the old `.enabled` marker files are ignored. RomM requests are not affected by the TLS switches.
 
 **Keep logs private.** Raw text can contain URLs, addresses, and paths. ClientHello data can contain SNI hostnames, random/session identifiers, and resumption tickets. These captures exclude HTTP headers/bodies and TLS private keys, but still need inspection before sharing. Older RomM records in `network.log` may contain response bodies or URLs too. Never share the real `config.ini` or API tokens.
 

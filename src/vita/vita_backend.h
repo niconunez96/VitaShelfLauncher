@@ -6,6 +6,9 @@
 typedef bool (*VpTransferProgressFn)(unsigned long long downloaded, unsigned long long total,
                                      void *context);
 
+/* Connection cache shared by the short-lived image request handles. */
+void vp_vita_http_share_init(void);
+void vp_vita_http_share_cleanup(void);
 bool vp_vita_fetch(const char *url, const char *bearer_token,
                    char *response, size_t response_capacity, void *context);
 long vp_vita_probe_romm(const char *url, const char *bearer_token,
@@ -28,6 +31,10 @@ typedef enum {
 
 /* Fixed stage labels and numeric metadata only; never pass URLs or credentials. */
 void vp_vita_log_image_event(VpImageLogStage stage, int curl_code, long status, bool truncated);
+/* Opt-in connection-reuse diagnostics; enabled by http_debug in config.ini. */
+void vp_vita_log_sync_start(const VpRommConfig *config);
+void vp_vita_log_sync_end(const VpRommConfig *config, unsigned long long elapsed_us,
+                          unsigned long total, unsigned long ready, unsigned long failed);
 /* Extracts only fixed TLS labels and an OpenSSL numeric error; never logs raw detail. */
 void vp_vita_log_tls_details(const char *detail, int rng_ready, int errorbuffer_result);
 void vp_vita_log_tls_transport(long socket_error, int info_result, int trace_result);

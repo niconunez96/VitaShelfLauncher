@@ -156,6 +156,7 @@ typedef struct {
     unsigned long long total;
     size_t covers_completed;
     size_t covers_total;
+    unsigned long long started_us;
     bool cancel_requested;
     bool pause_requested;
     unsigned long romm_revision;
@@ -481,6 +482,7 @@ static void load_providers(VpApp *app) {
     bool active_view_configured = false;
     romm_config.tls_debug = false;
     romm_config.tls12 = false;
+    romm_config.http_debug = false;
     file = fopen(VP_CONFIG_PATH, "r");
     if (file == NULL) {
         FILE *backup = fopen(VP_CONFIG_PATH ".bak", "r");
@@ -510,6 +512,8 @@ static void load_providers(VpApp *app) {
                 romm_config.tls_debug = strcmp(equals, "1") == 0;
             else if (strcmp(line, "tls12") == 0)
                 romm_config.tls12 = strcmp(equals, "1") == 0;
+            else if (strcmp(line, "http_debug") == 0)
+                romm_config.http_debug = strcmp(equals, "1") == 0;
 #ifdef VP_IMAGE_SERVICE_AUTH_CLIENT
             else if (strcmp(line, "image_install_id") == 0)
                 (void)snprintf(image_install_id, sizeof(image_install_id), "%s", equals);
@@ -571,8 +575,8 @@ static bool save_romm_config(void) {
                      homebrew_config.catalog_url, active_theme);
 #endif
     (void)fprintf(file, "steamgriddb_api_key=%s\n", steamgrid_api_key);
-    (void)fprintf(file, "tls_debug=%d\ntls12=%d\n", romm_config.tls_debug ? 1 : 0,
-                  romm_config.tls12 ? 1 : 0);
+    (void)fprintf(file, "tls_debug=%d\ntls12=%d\nhttp_debug=%d\n", romm_config.tls_debug ? 1 : 0,
+                  romm_config.tls12 ? 1 : 0, romm_config.http_debug ? 1 : 0);
     (void)fprintf(file, "active_view=%s\n", vp_view_name(app.active_view));
     (void)fprintf(file, "ui_wallpaper=%s\nui_text_color=%s\nui_wallpaper_animated=%d\n",
                   vp_ui_wallpaper(ui_preferences.wallpaper)->id,
@@ -840,8 +844,8 @@ static void *background_job_run(void *context) {
             succeeded = false;
         }
     } else if (kind == VP_JOB_SYNC_COVERS) {
-        VpCoverTransformBackend cover_backend = {vp_vita_transform_cover, NULL};
-        VpCoverTransformBackend artwork_backend = {vp_vita_transform_background, NULL};
+        VpCoverTransformBackend cover_backend = {vp_vita_transform_cover, &config};
+        VpCoverTransformBackend artwork_backend = {vp_vita_transform_background, &config};
         size_t index;
         succeeded = true;
         for (index = 0; index < catalog->count; index++) {
@@ -908,7 +912,7 @@ static void *background_job_run(void *context) {
         succeeded=job->connection_state==VP_CONNECTION_CONNECTED;
     } else if (kind == VP_JOB_SYNC_STEAMGRID) {
         VpRommProbeBackend backend={vp_vita_probe_service,&config};
-        VpCoverTransformBackend transform={vp_vita_transform_cover,NULL};
+        VpCoverTransformBackend transform={vp_vita_transform_cover,&config};
         succeeded=true;
         job->connection_state=vp_steamgrid_check(job->steamgrid_key,backend);
         if (job->connection_state!=VP_CONNECTION_CONNECTED) { succeeded=false; goto finish; }
@@ -1239,6 +1243,8 @@ static void background_job_poll(VpApp *app) {
     bool paused;
     size_t covers_completed;
     size_t covers_total;
+    size_t sync_failed;
+    unsigned long long started_us;
     unsigned long romm_revision;
     VpRommConnectionState romm_state;
     bool token_exchanged;
@@ -1261,6 +1267,8 @@ static void background_job_poll(VpApp *app) {
     paused = background_job.pause_requested;
     covers_completed = background_job.covers_completed;
     covers_total = background_job.covers_total;
+    sync_failed = background_job.sync.failed;
+    started_us = background_job.started_us;
     romm_revision = background_job.romm_revision;
     romm_state = background_job.romm_state;
     token_exchanged = background_job.token_exchanged;
@@ -1348,6 +1356,10 @@ static void background_job_poll(VpApp *app) {
     }
 
     if (background_job.sync.operation == VP_SYNC_CATALOG) sync_result_publish(&background_job);
+    if (kind == VP_JOB_SYNC_COVERS)
+        vp_vita_log_sync_end(&config, sceKernelGetProcessTimeWide() - started_us,
+                             (unsigned long)covers_total, (unsigned long)covers_completed,
+                             (unsigned long)sync_failed);
     if (!succeeded && kind != VP_JOB_DOWNLOAD_ROM) {
         show_notification(app, "%s — fallido: %.140s", sync_job_title(kind), error);
         (void)start_next_download();
@@ -1452,6 +1464,7 @@ static bool sync_cover_metadata(VpApp *app) {
     background_job.total = 0;
     background_job.covers_completed = 0;
     background_job.covers_total = 0;
+    background_job.started_us = sceKernelGetProcessTimeWide();
     memset(&background_job.sync, 0, sizeof(background_job.sync));
     background_job.sync.state = VP_SYNC_RUNNING;
     background_job.sync.operation = VP_SYNC_METADATA;
@@ -1469,6 +1482,7 @@ static bool sync_cover_metadata(VpApp *app) {
             background_job.covers_total++;
     }
     background_job.sync.total = background_job.covers_total;
+    vp_vita_log_sync_start(&background_job.romm);
     background_job.active = true;
     result = pthread_create(&background_job.thread, NULL, background_job_run, &background_job);
     if (result != 0) background_job.active = false;
@@ -3115,6 +3129,7 @@ int main(void) {
     /* Initialize libcurl before creating any background worker. Letting the first
      * network job initialize it lazily is unsafe on Vita's libcurl build. */
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return 1;
+    vp_vita_http_share_init();
     (void)sceIoMkdir("ux0:data", 0777);
     (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
     (void)sceIoMkdir("ux0:data/vitashelflauncher/cache", 0777);
@@ -3341,7 +3356,10 @@ int main(void) {
     pthread_mutex_lock(&background_job.mutex);
     curl_cleanup_allowed = !background_job.active;
     pthread_mutex_unlock(&background_job.mutex);
-    if (curl_cleanup_allowed) curl_global_cleanup();
+    if (curl_cleanup_allowed) {
+        vp_vita_http_share_cleanup();
+        curl_global_cleanup();
+    }
     sceKernelExitProcess(0);
     return 0;
 }

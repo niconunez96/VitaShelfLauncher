@@ -171,6 +171,7 @@ typedef struct {
     char image_proxy_url[VP_URL];
     bool tls_debug;
     bool tls12;
+    bool http_debug;
 } VpRommConfig;
 
 typedef enum {

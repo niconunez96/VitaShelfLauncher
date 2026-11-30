@@ -71,6 +71,11 @@ static bool save_catalog_cache(const VpCatalog *c,const VpRommConfig *r) {(void)
 static bool save_romm_config(void) {saved=romm_config;saves++;return true;}
 static bool start_next_download(void) {return false;}
 static const char *sync_job_title(int kind) {(void)kind;return "RomM: catálogo";}
+static unsigned long long sceKernelGetProcessTimeWide(void) {return 0;}
+static void vp_vita_log_sync_end(const VpRommConfig *config, unsigned long long elapsed_us,
+                                 unsigned long total, unsigned long ready, unsigned long failed) {
+    (void)config;(void)elapsed_us;(void)total;(void)ready;(void)failed;
+}
 static void show_notification(VpApp *app,const char *format, ...) {
     va_list arguments; va_start(arguments,format);
     vsnprintf(app->notice,sizeof(app->notice),format,arguments);
@@ -84,6 +89,8 @@ static void run(int kind, unsigned long revision) {
     VpHomebrewConfig homebrew={0};
     const char *pair_code="ABCD1234";
     bool succeeded=false,romm_requested=false,homebrew_requested=false;
+    unsigned long long started_us=0;
+    size_t covers_total=0,covers_completed=0,sync_failed=0;
     requests=0; job->token_exchanged=false;
 '''
         finish = r'''
