@@ -391,9 +391,14 @@ static void request_romm_pairing(VpApp *app) { (void)app;last_job=VP_JOB_PAIR_AN
         suffix = r'''
 int main(void) {
     language_selector_active=true;
-    VpUiRect gate_option=vp_ui_language_option_rect(1);
+    VpUiRect gate_option=vp_ui_language_selector_option(1);
     assert(touch_navigation_pressed(gate_option.x+1,gate_option.y+1)==SCE_CTRL_CROSS);
     assert(language_selector_option==1);
+    assert(touch_navigation_pressed(gate_option.x,gate_option.y)==SCE_CTRL_CROSS);
+    assert(touch_navigation_pressed(gate_option.x+gate_option.w-1,gate_option.y+gate_option.h-1)==SCE_CTRL_CROSS);
+    assert(touch_navigation_pressed(gate_option.x+gate_option.w,gate_option.y)==0);
+    assert(touch_navigation_pressed(gate_option.x,gate_option.y+gate_option.h)==0);
+    assert(touch_navigation_pressed(800,gate_option.y+1)==0); /* old overflowing hitbox */
     assert(touch_navigation_pressed(100,200)==0); /* gate ignores unrelated taps */
     language_selector_active=false;
     app.active_screen=VP_SCREEN_SETTINGS;

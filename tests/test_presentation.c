@@ -302,6 +302,17 @@ int main(void) {
         assert(beyond.y==360 && beyond.x==first.x && beyond.w==first.w && beyond.h==first.h);
         assert(vp_ui_language_option_rect(99).y==220+99*70);
     }
+    {
+        VpUiRect panel=vp_ui_language_selector_panel();
+        VpUiRect first=vp_ui_language_selector_option(0);
+        VpUiRect second=vp_ui_language_selector_option(1);
+        assert(panel.x>=0 && panel.y>=0 && panel.x+panel.w<=960 && panel.y+panel.h<=544);
+        assert(first.x>=panel.x+24 && first.x+first.w<=panel.x+panel.w-24);
+        assert(second.x==first.x && second.w==first.w && second.h==first.h);
+        assert(first.y>=panel.y+100 && first.y+first.h<second.y);
+        /* Keep room for both the controller hints and a failed-save message. */
+        assert(second.y+second.h<=panel.y+panel.h-86);
+    }
     assert(vp_ui_console_start(0,12)==0 && vp_ui_console_start(11,12)==6);
     assert(vp_ui_console_start(3,4)==0);
     assert(vp_ui_console_start(0,0)==0);

@@ -881,22 +881,32 @@ static void footer(const VpUiFrame *f) {
 }
 
 static void language_selector(const VpUiFrame *f) {
-    VpUiRect panel={180,120,600,320};
+    const VpUiRect panel=vp_ui_language_selector_panel();
+    const unsigned int primary=C(243,247,255,255),secondary=C(185,200,226,255);
+    const int hint_y=panel.y+panel.h-58;
     size_t i;
-    vita2d_draw_rectangle(0,0,960,544,C(5,11,28,235));
-    round_rect(panel.x,panel.y,panel.w,panel.h,20,C(15,26,55,255));
-    text(f,VP_TYPE_PAGE_TITLE,panel.x+30,178,panel.w-60,wall_primary,vp_tr("Elige tu idioma"));
-    paragraph(f,VP_TYPE_PAGE_SUBTITLE,panel.x+30,208,panel.w-60,2,wall_muted,
-              vp_tr("Selecciona el idioma para continuar."));
+    vita2d_draw_rectangle(0,0,960,544,C(5,11,28,190));
+    round_rect(panel.x,panel.y,panel.w,panel.h,20,C(12,19,40,255));
+    text(f,VP_TYPE_PAGE_TITLE,panel.x+24,panel.y+54,panel.w-48,primary,vp_tr("Elige tu idioma"));
+    paragraph(f,VP_TYPE_PAGE_SUBTITLE,panel.x+24,panel.y+84,panel.w-48,1,secondary,
+               vp_tr("Selecciona el idioma para continuar."));
     for (i=0;i<(size_t)VP_LANG_COUNT;i++) {
-        VpUiRect r=vp_ui_language_option_rect(i);
-        glass(r,(int)i==f->language_selector_option,true);
-        text(f,VP_TYPE_SETTINGS_ROW,r.x+24,r.y+38,r.w-48,wall_primary,vp_language_label(language_options[i]));
+        VpUiRect r=vp_ui_language_selector_option(i);
+        bool selected=(int)i==f->language_selector_option;
+        if (selected) {
+            round_rect(r.x,r.y,r.w,r.h,12,C(40,56,86,255));
+            round_rect(r.x+2,r.y+14,3,r.h-28,1,C(113,208,255,255));
+        }
+        vp_ui_text(f->font,VP_TYPE_SETTINGS_ROW,selected,r.x+18,r.y+33,r.w-36,
+                   primary,vp_language_label(language_options[i]));
     }
-    text(f,VP_TYPE_FOOTER,350,452,260,wall_muted,vp_tr("X para confirmar"));
+    dpad(panel.x+36,hint_y);
+    text(f,VP_TYPE_FOOTER,panel.x+55,hint_y+5,140,secondary,"Elegir");
+    button(0,panel.x+240,hint_y);
+    text(f,VP_TYPE_FOOTER,panel.x+258,hint_y+5,panel.w-282,secondary,"Activar");
     if (f->language_selector_error)
-        text(f,VP_TYPE_DESCRIPTION,300,486,360,C(245,165,151,255),
-             vp_tr("No se pudo guardar el idioma"));
+        text(f,VP_TYPE_DESCRIPTION,panel.x+24,panel.y+panel.h-24,panel.w-48,C(245,165,151,255),
+              vp_tr("No se pudo guardar el idioma"));
 }
 
 void vp_ui_render(const VpUiFrame *f) {

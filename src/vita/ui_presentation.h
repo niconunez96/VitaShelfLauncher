@@ -114,6 +114,8 @@ VpUiRect vp_ui_wallpaper_tile(size_t slot);
 VpUiRect vp_ui_wallpaper_motion_row(void);
 VpUiRect vp_ui_text_color_row(void);
 VpUiRect vp_ui_language_option_rect(size_t slot);
+VpUiRect vp_ui_language_selector_panel(void);
+VpUiRect vp_ui_language_selector_option(size_t slot);
 int vp_ui_touch_appearance_slot(int x, int y);
 const VpUiWallpaper *vp_ui_wallpaper(int index);
 const VpUiTextColor *vp_ui_text_color(int index);

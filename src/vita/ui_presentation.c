@@ -300,6 +300,17 @@ VpUiRect vp_ui_language_option_rect(size_t slot) {
     return r;
 }
 
+VpUiRect vp_ui_language_selector_panel(void) {
+    VpUiRect r = {180, 120, 600, 320};
+    return r;
+}
+
+VpUiRect vp_ui_language_selector_option(size_t slot) {
+    VpUiRect panel = vp_ui_language_selector_panel();
+    VpUiRect r = {panel.x + 24, panel.y + 100 + (int)slot * 64, panel.w - 48, 52};
+    return r;
+}
+
 static bool inside(VpUiRect r, int x, int y) {
     return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h;
 }

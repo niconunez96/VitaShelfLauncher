@@ -2900,7 +2900,7 @@ static unsigned int touch_navigation_pressed(int x, int y) {
     int screen;
     if (language_selector_active) {
         for (int option = 0; option < VP_LANG_COUNT; option++) {
-            VpUiRect rect = vp_ui_language_option_rect((size_t)option);
+            VpUiRect rect = vp_ui_language_selector_option((size_t)option);
             if (x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h) {
                 language_selector_option = option;
                 return SCE_CTRL_CROSS;
