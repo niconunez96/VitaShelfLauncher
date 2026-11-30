@@ -117,9 +117,9 @@ test-assets:
 test-renderer: build/test_renderer
 	build/test_renderer
 
-build/test_renderer: src/vita/ui_renderer.c src/vita/ui_renderer.h src/vita/ui_presentation.c src/vita/ui_presentation.h src/vita/ui_text.c src/vita/ui_text.h src/vita/ui_backdrop.c src/vita/ui_backdrop.h src/core/vitashelflauncher.c src/core/i18n.c tests/preview_renderer.c tests/ui_stubs/vita2d.h tests/ui_stubs/psp2/io/fcntl.h tests/ui_stubs/psp2/kernel/processmgr.h include/vitashelflauncher.h
+build/test_renderer: src/vita/ui_renderer.c src/vita/ui_renderer.h src/vita/ui_presentation.c src/vita/ui_presentation.h src/vita/ui_text.c src/vita/ui_text.h src/vita/ui_backdrop.c src/vita/ui_backdrop.h src/core/vitashelflauncher.c src/core/savestates.c include/savestates.h src/core/i18n.c tests/preview_renderer.c tests/ui_stubs/vita2d.h tests/ui_stubs/psp2/io/fcntl.h tests/ui_stubs/psp2/kernel/processmgr.h include/vitashelflauncher.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -DVP_UI_TESTING -Isrc/vita -Itests/ui_stubs $$(pkg-config --cflags cairo freetype2 libpng) src/core/vitashelflauncher.c src/core/i18n.c src/vita/ui_presentation.c src/vita/ui_text.c src/vita/ui_backdrop.c src/vita/ui_renderer.c tests/preview_renderer.c $$(pkg-config --libs cairo freetype2 libpng) -lm -pthread -o $@
+	$(CC) $(CFLAGS) -DVP_UI_TESTING -Isrc/vita -Itests/ui_stubs $$(pkg-config --cflags cairo freetype2 libpng) src/core/vitashelflauncher.c src/core/savestates.c src/core/i18n.c src/vita/ui_presentation.c src/vita/ui_text.c src/vita/ui_backdrop.c src/vita/ui_renderer.c tests/preview_renderer.c $$(pkg-config --libs cairo freetype2 libpng) -lm -pthread -o $@
 
 $(TEST): $(CORE) tests/test_core.c include/vitashelflauncher.h
 	@mkdir -p build

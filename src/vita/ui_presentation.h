@@ -121,6 +121,11 @@ VpUiRect vp_ui_state_remote(void);
 VpUiRect vp_ui_state_slot(size_t slot);
 /* 0 remote card, 1..4 local slots; -1 outside. */
 int vp_ui_touch_state_row(int x, int y);
+/* Tabs: 0 Saves, 1 States; -1 outside. Shared render/touch geometry. */
+VpUiRect vp_ui_state_tab(size_t tab);
+int vp_ui_touch_state_tab(int x, int y);
+VpUiRect vp_ui_save_local(void);
+int vp_ui_touch_save_row(int x, int y);
 VpUiRect vp_ui_wallpaper_tile(size_t slot);
 VpUiRect vp_ui_wallpaper_motion_row(void);
 VpUiRect vp_ui_text_color_row(void);

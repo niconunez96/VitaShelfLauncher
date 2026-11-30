@@ -10,6 +10,8 @@
 
 static int downloads,uploads,preview_requests;
 static bool transfer_ok=true;
+static bool save_mode;
+static const char *download_bytes="remote bytes";
 static const char *metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"remote.state\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"gpsp\"}]";
 static void put(const char *path,const char *bytes) {
     FILE *f=fopen(path,"wb"); assert(f);
@@ -22,7 +24,7 @@ static void expect(const char *path,const char *bytes) {
 }
 long vp_states_http_json(const VpRommConfig *c,const char *url,char *out,size_t cap,char *error,size_t ecap) {
     (void)c;(void)error;(void)ecap;
-    assert(!strcmp(url,"https://fixture.invalid/romm/api/states?rom_id=7"));
+    assert(!strcmp(url,save_mode?"https://fixture.invalid/romm/api/saves?rom_id=7":"https://fixture.invalid/romm/api/states?rom_id=7"));
     (void)snprintf(out,cap,"%s",metadata); return 200;
 }
 bool vp_states_http_download(const VpRommConfig *c,const char *url,const char *path,size_t max,char *err,size_t cap) {
@@ -31,10 +33,17 @@ bool vp_states_http_download(const VpRommConfig *c,const char *url,const char *p
     if (strstr(url,"/screenshots/")) {
         preview_requests++;
         (void)snprintf(expected,sizeof(expected),"%s/api/screenshots/5/content",c->base_url);
-    } else (void)snprintf(expected,sizeof(expected),"%s/api/states/9/content",c->base_url);
+    } else (void)snprintf(expected,sizeof(expected),"%s/api/%s/9/content",c->base_url,save_mode?"saves":"states");
     assert(!strcmp(url,expected));
-    if (transfer_ok) put(path,"remote bytes");
+    if (transfer_ok) put(path,download_bytes);
     return transfer_ok;
+}
+bool vp_saves_http_upload(const VpRommConfig *c,const char *url,const char *source,const char *name,
+                           char *out,size_t cap,char *err,size_t ecap) {
+    (void)c;(void)err;(void)ecap; uploads++;
+    assert(!strcmp(url,"https://fixture.invalid/romm/api/saves?rom_id=7&emulator=gpsp"));
+    assert(!strcmp(name,"Game-12345.srm")); expect(source,"remote bytes");
+    (void)snprintf(out,cap,"{\"id\":10}"); return transfer_ok;
 }
 bool vp_states_http_upload(const VpRommConfig *c,const char *url,const char *source,const char *name,
                             const char *image,char *out,size_t cap,char *err,size_t ecap) {
@@ -85,6 +94,30 @@ int main(void) {
     assert(!vp_state_task_run(task,&config,&item));
     assert(vp_state_paths(&item,&task->launches,root,&task->paths,error,sizeof(error)));
     assert(!remove(task->paths.slot[0]));
+    save_mode=true; task->kind=VP_SYNC_SAVES;
+    metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"Game.sav\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"mGBA\"}]";
+    task->operation=VP_STATE_OP_LIST;
+    assert(vp_state_task_run(task,&config,&item));
+    assert(task->remote.count==1 && !task->paths.slot[1][0]);
+    task->selected=task->remote.states[0];
+    assert(vp_state_prepare_parent(task->paths.slot[0])); put(task->paths.slot[0],"old save");
+    task->operation=VP_STATE_OP_PULL;
+    assert(vp_state_task_run(task,&config,&item)); expect(task->paths.slot[0],"old save");
+    vp_state_task_discard(task); expect(task->paths.slot[0],"old save");
+    assert(vp_state_task_run(task,&config,&item) && vp_state_task_commit(task));
+    expect(task->paths.slot[0],"remote bytes"); vp_state_task_discard(task);
+    task->operation=VP_STATE_OP_PUSH;
+    assert(vp_state_task_run(task,&config,&item) && uploads==2);
+    task->operation=VP_STATE_OP_PULL;
+    int before=downloads;
+    strcpy(task->selected.name,"Game.state");
+    assert(!vp_state_task_run(task,&config,&item) && downloads==before);
+    strcpy(task->selected.name,"Game.srm"); download_bytes="#RZIPv compressed";
+    assert(!vp_state_task_run(task,&config,&item));
+    assert(!task->staging[0]); expect(task->paths.slot[0],"remote bytes");
+    task->slot=1;
+    assert(!vp_state_task_run(task,&config,&item));
+    assert(!remove(task->paths.slot[0])); assert(!rmdir("savefiles/gpSP")); assert(!rmdir("savefiles"));
     assert(!rmdir("states")); assert(!chdir("/")); assert(!rmdir(root));
     puts("savestate worker staging, failure, core refusal and upload: PASS");
     free(task); return 0;

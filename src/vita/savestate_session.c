@@ -6,13 +6,17 @@ void vp_state_screen_init(VpStateScreen *s) {
     s->row=1;
 }
 
+size_t vp_state_screen_local_count(const VpStateScreen *s) {
+    return s->kind==VP_SYNC_SAVES?1:VP_STATE_SLOTS;
+}
+
 bool vp_state_screen_can_pull(const VpStateScreen *s) {
     const VpRemoteState *remote;
-    if (s->busy || s->row<1 || s->row>VP_STATE_SLOTS ||
+    if (s->busy || s->row<1 || s->row>vp_state_screen_local_count(s) ||
         s->remote_selected>=s->remote.count) return false;
     remote=&s->remote.states[s->remote_selected];
-    return !remote->missing && (!remote->emulator[0] ||
-        vp_states_core_matches(remote->emulator,s->paths.core_id));
+    return !remote->missing && (s->kind==VP_SYNC_SAVES?vp_saves_supported_name(remote->name):
+        (!remote->emulator[0] || vp_states_core_matches(remote->emulator,s->paths.core_id)));
 }
 
 VpStateOperation vp_state_screen_input(VpStateScreen *s,VpStateInput input) {
@@ -29,19 +33,27 @@ VpStateOperation vp_state_screen_input(VpStateScreen *s,VpStateInput input) {
         }
         return VP_STATE_OP_NONE;
     }
-    if (input==VP_STATE_INPUT_UP) s->row=(s->row+VP_STATE_SLOTS)%(VP_STATE_SLOTS+1);
-    else if (input==VP_STATE_INPUT_DOWN) s->row=(s->row+1)%(VP_STATE_SLOTS+1);
+    if (input==VP_STATE_INPUT_PREVIOUS_TAB || input==VP_STATE_INPUT_NEXT_TAB) {
+        VpSyncKind kind=s->kind==VP_SYNC_STATES?VP_SYNC_SAVES:VP_SYNC_STATES;
+        unsigned long generation=s->generation+1;
+        vp_state_screen_init(s);
+        s->kind=kind; s->generation=generation;
+        return VP_STATE_OP_LIST;
+    }
+    size_t count=vp_state_screen_local_count(s);
+    if (input==VP_STATE_INPUT_UP) s->row=(s->row+count)%(count+1);
+    else if (input==VP_STATE_INPUT_DOWN) s->row=(s->row+1)%(count+1);
     else if (input==VP_STATE_INPUT_LEFT || input==VP_STATE_INPUT_RIGHT) {
         if (!s->row && s->remote.count) {
             s->remote_selected=(s->remote_selected+s->remote.count+
                 (input==VP_STATE_INPUT_LEFT?-1:1))%s->remote.count;
             return VP_STATE_OP_PREVIEW;
         }
-        if (s->row) s->row=1+(s->row-1+VP_STATE_SLOTS+
-            (input==VP_STATE_INPUT_LEFT?-1:1))%VP_STATE_SLOTS;
+        if (s->row) s->row=1+(s->row-1+count+
+            (input==VP_STATE_INPUT_LEFT?-1:1))%count;
     } else if (input==VP_STATE_INPUT_REFRESH) return VP_STATE_OP_LIST;
     else if (input==VP_STATE_INPUT_CROSS && !s->row) s->row=1;
-    else if (s->row>=1 && s->row<=VP_STATE_SLOTS) {
+    else if (s->row>=1 && s->row<=count) {
         if ((input==VP_STATE_INPUT_PUSH || input==VP_STATE_INPUT_CROSS) && s->local[s->row-1].exists)
             s->confirm=VP_STATE_OP_PUSH;
         else if (input==VP_STATE_INPUT_PULL && vp_state_screen_can_pull(s)) s->confirm=VP_STATE_OP_PULL;

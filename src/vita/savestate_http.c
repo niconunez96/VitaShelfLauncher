@@ -521,7 +521,7 @@ static bool valid_json(const Response *response) {
     return *p == '\0';
 }
 
-bool vp_states_http_upload(const VpRommConfig *config, const char *url,
+static bool upload(bool save, const VpRommConfig *config, const char *url,
                            const char *source, const char *remote_filename,
                            const char *preview, char *response, size_t capacity,
                            char *error, size_t error_capacity) {
@@ -554,7 +554,7 @@ bool vp_states_http_upload(const VpRommConfig *config, const char *url,
         (void)snprintf(screenshot_name, sizeof(screenshot_name), "%.*s.png", (int)stem, remote_filename);
     }
     mime = curl_mime_init(request.curl);
-    if (mime == NULL || !add_file(mime, &state, "stateFile", remote_filename,
+    if (mime == NULL || !add_file(mime, &state, save ? "saveFile" : "stateFile", remote_filename,
                                    "application/octet-stream") ||
         (screenshot.stream != NULL && !add_file(mime, &screenshot, "screenshotFile",
                                                 screenshot_name, "image/png")) ||
@@ -587,4 +587,16 @@ done:
     }
     if (!success) clear_response(response, capacity);
     return success;
+}
+
+bool vp_states_http_upload(const VpRommConfig *config, const char *url,
+                            const char *source, const char *remote_filename,
+                            const char *preview, char *response, size_t capacity,
+                            char *error, size_t error_capacity) {
+    return upload(false,config,url,source,remote_filename,preview,response,capacity,error,error_capacity);
+}
+bool vp_saves_http_upload(const VpRommConfig *config, const char *url,
+                           const char *source, const char *remote_filename,
+                           char *response, size_t capacity, char *error, size_t error_capacity) {
+    return upload(true,config,url,source,remote_filename,NULL,response,capacity,error,error_capacity);
 }

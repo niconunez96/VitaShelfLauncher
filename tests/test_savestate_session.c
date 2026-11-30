@@ -52,6 +52,30 @@ int main(void) {
     assert(!vp_state_result_current(3,4,2,2,"romm:7","romm:7"));
     assert(!vp_state_result_current(4,4,1,2,"romm:7","romm:7"));
     assert(!vp_state_result_current(4,4,2,2,"romm:7","romm:8"));
+    screen.ready=true; screen.generation=10; screen.row=4;
+    strcpy(screen.remote_preview,"old.png");
+    assert(screen.kind==VP_SYNC_STATES);
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_NEXT_TAB)==VP_STATE_OP_LIST);
+    assert(screen.kind==VP_SYNC_SAVES && screen.generation==11 && screen.row==1);
+    assert(!screen.ready && !screen.remote.count && !screen.paths.slot[0][0] && !screen.remote_preview[0]);
+    assert(vp_state_screen_local_count(&screen)==1);
+    screen.ready=true; screen.remote.count=1;
+    strcpy(screen.remote.states[0].name,"Game.sav");
+    strcpy(screen.remote.states[0].emulator,"other-emulator");
+    assert(vp_state_screen_can_pull(&screen)); /* Save formats, not core identity. */
+    vp_state_screen_input(&screen,VP_STATE_INPUT_PULL);
+    assert(screen.confirm==VP_STATE_OP_PULL && !screen.confirm_accept);
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_PREVIOUS_TAB)==VP_STATE_OP_NONE);
+    assert(screen.kind==VP_SYNC_SAVES && !screen.confirm_accept);
+    vp_state_screen_input(&screen,VP_STATE_INPUT_BACK);
+    strcpy(screen.remote.states[0].name,"Game.zip");
+    assert(!vp_state_screen_can_pull(&screen));
+    screen.busy=true;
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_NEXT_TAB)==VP_STATE_OP_NONE);
+    assert(screen.kind==VP_SYNC_SAVES);
+    screen.busy=false;
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_PREVIOUS_TAB)==VP_STATE_OP_LIST);
+    assert(screen.kind==VP_SYNC_STATES && vp_state_screen_local_count(&screen)==4);
     puts("savestate confirmation, selection and stale-result rules: PASS");
     return 0;
 }

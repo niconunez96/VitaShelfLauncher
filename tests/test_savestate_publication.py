@@ -38,12 +38,14 @@ int main(int argc,char **argv) {
     if (!strcmp(argv[1],"item")) strcpy(app.catalog.items[0].id,"romm:8");
     if (!strcmp(argv[1],"revision")) revision=3;
     if (!strcmp(argv[1],"generation")) task->generation=2;
+    if (!strcmp(argv[1],"kind")) task->kind=VP_SYNC_SAVES;
+    if (!strcmp(argv[1],"save-fresh")) task->kind=state_screen.kind=VP_SYNC_SAVES;
     state_job_publish(true,revision);
     assert(discards==1 && starts==0);
-    if (!strcmp(argv[1],"fresh")) assert(promotions==1 && !state_screen.busy);
+    if (!strcmp(argv[1],"fresh") || !strcmp(argv[1],"save-fresh")) assert(promotions==1 && !state_screen.busy);
     else {
         assert(promotions==0);
-        if (!strcmp(argv[1],"generation")) assert(state_screen.busy);
+        if (!strcmp(argv[1],"generation") || !strcmp(argv[1],"kind")) assert(state_screen.busy);
         else assert(!state_screen.busy && !state_screen.ready && state_screen.error[0]);
     }
     puts("publication identity and busy ownership: PASS");
@@ -63,7 +65,7 @@ class SavestatePublicationTest(unittest.TestCase):
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
                 "-x", "c", "-", "src/core/savestates.c", "src/vita/savestate_session.c", "src/core/i18n.c",
                 "-o", str(binary)], input=PREFIX + body + CASES, text=True, cwd=ROOT, check=True)
-            for case in ("item", "revision", "generation", "fresh"):
+            for case in ("item", "revision", "generation", "kind", "fresh", "save-fresh"):
                 result = subprocess.run([str(binary), case], cwd=directory, text=True,
                                         capture_output=True, check=True)
                 self.assertEqual(result.stdout, "publication identity and busy ownership: PASS\n")

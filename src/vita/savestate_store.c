@@ -12,6 +12,7 @@ typedef struct {
     char directory[VP_STATE_PATH];
     char config_directory[VP_STATE_PATH];
     bool by_core, by_directory, in_content, overrides;
+    bool save, compressed;
 } Settings;
 
 static bool copy(char *out,size_t cap,const char *s) {
@@ -95,17 +96,18 @@ static bool boolean(const char *s,bool *out) {
     return true;
 }
 static bool setting(Settings *s,const char *key,const char *v,const char *root) {
-    if (!strcmp(key,"savestate_directory")) {
-        if (!*v || !strcmp(v,"default")) return join(s->directory,sizeof(s->directory),root,"states");
+    if (!strcmp(key,s->save?"savefile_directory":"savestate_directory")) {
+        if (!*v || !strcmp(v,"default")) return join(s->directory,sizeof(s->directory),root,s->save?"savefiles":"states");
         return absolute(v) && no_links(v) && copy(s->directory,sizeof(s->directory),v);
     }
     if (!strcmp(key,"rgui_config_directory")) {
         if (!*v || !strcmp(v,"default")) return join(s->config_directory,sizeof(s->config_directory),root,"config");
         return absolute(v) && no_links(v) && copy(s->config_directory,sizeof(s->config_directory),v);
     }
-    if (!strcmp(key,"sort_savestates_enable")) return boolean(v,&s->by_core);
-    if (!strcmp(key,"sort_savestates_by_content_enable")) return boolean(v,&s->by_directory);
-    if (!strcmp(key,"savestates_in_content_dir")) return boolean(v,&s->in_content);
+    if (!strcmp(key,s->save?"sort_savefiles_enable":"sort_savestates_enable")) return boolean(v,&s->by_core);
+    if (!strcmp(key,s->save?"sort_savefiles_by_content_enable":"sort_savestates_by_content_enable")) return boolean(v,&s->by_directory);
+    if (!strcmp(key,s->save?"savefiles_in_content_dir":"savestates_in_content_dir")) return boolean(v,&s->in_content);
+    if (s->save && !strcmp(key,"save_file_compression")) return boolean(v,&s->compressed);
     if (!strcmp(key,"auto_overrides_enable")) return boolean(v,&s->overrides);
     /* These change which configuration/content is in effect; do not guess. */
     if (!strcmp(key,"appendconfig")) return !*v || !strcmp(v,"default");
@@ -147,7 +149,7 @@ static bool fail(VpStatePaths *out,char *error,size_t cap,const char *message) {
     if (error && cap) (void)snprintf(error,cap,"%s",message);
     return false;
 }
-bool vp_state_paths(const VpItem *item,const VpLaunchConfig *config,const char *root,
+static bool paths(bool save,const VpItem *item,const VpLaunchConfig *config,const char *root,
                      VpStatePaths *out,char *error,size_t cap) {
     const VpLaunchProfile *profile=NULL;
     char key[VP_TEXT], content[VP_STATE_PATH], parent[VP_STATE_PATH], stem[VP_PATH];
@@ -158,7 +160,7 @@ bool vp_state_paths(const VpItem *item,const VpLaunchConfig *config,const char *
     if (out) memset(out,0,sizeof(*out));
     if (!out || !item || !config || item->source!=VP_SOURCE_ROMM || !item->installed ||
         item->kind!=VP_KIND_ROM || item->multi_file)
-        return fail(out,error,cap,"Savestates require an installed single-content RomM ROM.");
+        return fail(out,error,cap,save?"Saves require an installed single-content RomM ROM.":"Savestates require an installed single-content RomM ROM.");
     if (vp_rom_launch_key(item,key,sizeof(key))) profile=vp_launch_config_find(config,key);
     if (!profile) profile=vp_launch_config_find(config,item->platform);
     if (!profile && vp_platform_is_arcade(item->platform)) profile=vp_launch_config_find(config,"arcade");
@@ -166,6 +168,9 @@ bool vp_state_paths(const VpItem *item,const VpLaunchConfig *config,const char *
         return fail(out,error,cap,"Select a RetroArch Vita launch profile for this ROM.");
     if (!vp_states_core_info(profile->core,result.core_id,sizeof(result.core_id),result.core_name,sizeof(result.core_name)))
         return fail(out,error,cap,"Select a recognized bundled RetroArch core; its state directory is unknown.");
+    if (save && (!strcmp(result.core_id,"pcsx_rearmed") || vp_platform_is_arcade(item->platform) ||
+        !strncmp(result.core_id,"mame",4) || !strncmp(result.core_id,"fb",2)))
+        return fail(out,error,cap,"Only single-file RetroArch SRAM saves are supported; memory cards and arcade saves are excluded.");
     if (!absolute(root) || !no_links(root) || !absolute(item->launch_target) ||
         !no_links(item->launch_target) || !copy(content,sizeof(content),item->launch_target))
         return fail(out,error,cap,"Use absolute, non-symlink RetroArch and ROM paths without dot components.");
@@ -180,12 +185,15 @@ bool vp_state_paths(const VpItem *item,const VpLaunchConfig *config,const char *
     if (!n || n>=sizeof(stem) || !dot || !strcmp(dot,".m3u") || !strcmp(dot,".cue") || !strcmp(dot,".gdi") || !strcmp(dot,".ccd"))
         return fail(out,error,cap,"Playlist and multi-disc content is not supported for savestate sync.");
     memcpy(stem,name,n); stem[n]=0;
-    if (!join(s.directory,sizeof(s.directory),root,"states") ||
+    s.save=save;
+    /* RetroArch defaults save-file core sorting on. Keep legacy States behavior. */
+    s.by_core=save;
+    if (!join(s.directory,sizeof(s.directory),root,save?"savefiles":"states") ||
         !join(s.config_directory,sizeof(s.config_directory),root,"config") ||
         !join(path,sizeof(path),root,"retroarch.cfg"))
         return fail(out,error,cap,"RetroArch configuration path is too long.");
     s.overrides=true;
-    if (!load(&s,path,root)) return fail(out,error,cap,"Cannot resolve retroarch.cfg; check paths, includes and state directory settings.");
+    if (!load(&s,path,root)) return fail(out,error,cap,save?"Cannot resolve retroarch.cfg; check save directory settings.":"Cannot resolve retroarch.cfg; check paths, includes and state directory settings.");
     if (s.overrides) {
         if (!join(config_path,sizeof(config_path),s.config_directory,result.core_name))
             return fail(out,error,cap,"RetroArch override directory is too long.");
@@ -196,6 +204,7 @@ bool vp_state_paths(const VpItem *item,const VpLaunchConfig *config,const char *
                 return fail(out,error,cap,"Cannot resolve a RetroArch core/content override; fix its state directory settings.");
         }
     }
+    if (save && s.compressed) return fail(out,error,cap,"Disable RetroArch save file compression before syncing raw saves.");
     if (s.in_content) {
         if (!copy(directory,sizeof(directory),parent)) return fail(out,error,cap,"Content directory is too long.");
     } else {
@@ -212,14 +221,35 @@ bool vp_state_paths(const VpItem *item,const VpLaunchConfig *config,const char *
             return fail(out,error,cap,"Core state directory is too long.");
     }
     if (!absolute(directory) || !no_links(directory)) return fail(out,error,cap,"State directory is unsafe or inaccessible.");
-    for (i=0;i<VP_STATE_SLOTS;i++) {
+    for (i=0;i<(save?1:VP_STATE_SLOTS);i++) {
         int written;
-        if (!i) written=snprintf(file,sizeof(file),"%s.state",stem);
+        if (!i) written=snprintf(file,sizeof(file),"%s.%s",stem,save?"srm":"state");
         else written=snprintf(file,sizeof(file),"%s.state%zu",stem,i);
         if (written<0 || (size_t)written>=sizeof(file) || !join(result.slot[i],sizeof(result.slot[i]),directory,file) || !no_links(result.slot[i]))
             return fail(out,error,cap,"Savestate slot path is too long, unsafe or inaccessible.");
     }
     *out=result; return true;
+}
+bool vp_state_paths(const VpItem *item,const VpLaunchConfig *config,const char *root,
+                     VpStatePaths *out,char *error,size_t cap) {
+    return paths(false,item,config,root,out,error,cap);
+}
+bool vp_save_paths(const VpItem *item,const VpLaunchConfig *config,const char *root,
+                    VpStatePaths *out,char *error,size_t cap) {
+    return paths(true,item,config,root,out,error,cap);
+}
+
+bool vp_save_file_raw(const char *path) {
+    unsigned char header[8]; struct stat st; size_t n; bool ok;
+    if (!path || !no_links(path) || lstat(path,&st) || !S_ISREG(st.st_mode) || st.st_size<=0) return false;
+    FILE *f=fopen(path,"rb");
+    if (!f) return false;
+    n=fread(header,1,sizeof(header),f); ok=!ferror(f);
+    if (fclose(f)) ok=false;
+    /* Reject known containers, not a promise that arbitrary raw bytes match a ROM. */
+    return ok && !(n>=6 && !memcmp(header,"#RZIPv",6)) &&
+        !(n>=4 && !memcmp(header,"PK\003\004",4)) &&
+        !(n>=2 && header[0]==0x1f && header[1]==0x8b);
 }
 
 bool vp_state_local_read(const char *path,VpLocalState *out) {
@@ -269,7 +299,7 @@ static bool backup(Backup *b,const VpStateFileOps *ops) {
 static void rollback(Backup *b,const VpStateFileOps *ops) {
     if (b->moved) (void)move(ops,b->recovery,b->path);
 }
-bool vp_state_install_with_ops(const char *staging,const char *destination,const VpStateFileOps *ops) {
+static bool install(const char *staging,const char *destination,const VpStateFileOps *ops,bool with_preview) {
     struct stat stage,old; char preview[VP_STATE_PATH]; Backup state={0},image={0}; int n;
     if (!staging || !destination || !*staging || !*destination ||
         strlen(staging)>=VP_STATE_PATH || strlen(destination)>=VP_STATE_PATH ||
@@ -278,11 +308,12 @@ bool vp_state_install_with_ops(const char *staging,const char *destination,const
     n=snprintf(preview,sizeof(preview),"%s.png",destination);
     if (n<0 || (size_t)n>=sizeof(preview) || !strcmp(staging,preview)) return false;
     state.path=destination; image.path=preview;
-    if (!inspect(&state) || !inspect(&image) || !strcmp(staging,state.recovery) || !strcmp(staging,image.recovery)) return false;
+    if (!inspect(&state) || (with_preview && !inspect(&image)) || !strcmp(staging,state.recovery) ||
+        (with_preview && !strcmp(staging,image.recovery))) return false;
     if (state.exists && (!lstat(destination,&old) && old.st_dev==stage.st_dev && old.st_ino==stage.st_ino)) return false;
     if (image.exists && (!lstat(preview,&old) && old.st_dev==stage.st_dev && old.st_ino==stage.st_ino)) return false;
     if (!backup(&state,ops)) return false;
-    if (!backup(&image,ops)) { rollback(&state,ops); return false; }
+    if (with_preview && !backup(&image,ops)) { rollback(&state,ops); return false; }
     if (move(ops,staging,destination)) { rollback(&image,ops); rollback(&state,ops); return false; }
     /* Promotion committed. Failed cleanup leaves a discoverable recovery file;
      * it must not turn a successful replacement into a reported failed transfer. */
@@ -290,6 +321,15 @@ bool vp_state_install_with_ops(const char *staging,const char *destination,const
     if (state.moved) (void)remove(state.recovery);
     return true;
 }
+bool vp_state_install_with_ops(const char *staging,const char *destination,const VpStateFileOps *ops) {
+    return install(staging,destination,ops,true);
+}
+bool vp_save_install_with_ops(const char *staging,const char *destination,const VpStateFileOps *ops) {
+    return vp_save_file_raw(staging) && install(staging,destination,ops,false);
+}
 bool vp_state_install(const char *staging,const char *destination) {
     return vp_state_install_with_ops(staging,destination,NULL);
+}
+bool vp_save_install(const char *staging,const char *destination) {
+    return vp_save_install_with_ops(staging,destination,NULL);
 }

@@ -264,6 +264,29 @@ class SavestateHttpTest(unittest.TestCase):
                          expected="0\n\nInvalid savestate preview\n")
         self.assertEqual(self.server.requests, [])
 
+    def test_save_multipart_uses_savefile_and_preserves_bytes(self):
+        self.run_api("upload-save", url=self.base + "/api/saves?rom_id=42&emulator=gpsp",
+                     filename="backup-20261130.srm", expected='1\n{"id":17}\n\n')
+        method, path, headers, body = self.server.requests[-1]
+        self.assertEqual((method, path), ("POST", "/romm/api/saves?rom_id=42&emulator=gpsp"))
+        self.assertEqual(headers["Authorization"], "Bearer fixture-token")
+        mime = BytesParser(policy=policy.default).parsebytes(
+            b"Content-Type: " + headers["Content-Type"].encode() + b"\r\n\r\n" + body)
+        parts = list(mime.iter_parts())
+        self.assertEqual(len(parts), 1)
+        self.assertEqual(parts[0].get_param("name", header="content-disposition"), "saveFile")
+        self.assertEqual(parts[0].get_filename(), "backup-20261130.srm")
+        self.assertEqual(parts[0].get_payload(decode=True), STATE)
+        self.assertNotIn(b"private-source", body)
+
+    def test_save_download_and_failed_upload_have_no_retry(self):
+        self.run_api("download", url=self.base + "/api/saves/17/content", expected="1\n\n\n")
+        self.assertEqual(self.staging.read_bytes(), STATE)
+        before = len(self.server.requests)
+        self.run_api("upload-save", url=self.base + "/api/saves?rom_id=42&case=auth",
+                     filename="backup.srm", expected="0\n\nSavestate server rejected request\n")
+        self.assertEqual(len(self.server.requests), before + 1)
+
     def test_upload_rejections_and_bad_responses_not_retried(self):
         for case, message in (("auth", "Savestate server rejected request"),
                               ("server", "Savestate server rejected request"),

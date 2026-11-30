@@ -35,6 +35,10 @@ bool vp_states_http_download(const VpRommConfig *config, const char *url,
 bool vp_states_http_upload(const VpRommConfig *config, const char *url,
                            const char *source, const char *remote_filename,
                            const char *preview, char *response, size_t capacity,
-                           char *error, size_t error_capacity);
+                            char *error, size_t error_capacity);
+/* Same transport guarantees, with saveFile and no screenshot attachment. */
+bool vp_saves_http_upload(const VpRommConfig *config, const char *url,
+                           const char *source, const char *remote_filename,
+                           char *response, size_t capacity, char *error, size_t error_capacity);
 
 #endif

@@ -7,6 +7,8 @@
 #define VP_STATE_MAX_REMOTE 32
 #define VP_STATE_PATH 512
 
+typedef enum { VP_SYNC_STATES, VP_SYNC_SAVES } VpSyncKind;
+
 typedef struct {
     char id[32];
     char name[VP_TEXT];
@@ -33,5 +35,14 @@ bool vp_states_core_matches(const char *remote, const char *local_core_id);
 /* Shared identity/name map for known Vita cores; rejects unrecognized aliases. */
 bool vp_states_core_info(const char *value, char *id, size_t id_cap, char *name, size_t name_cap);
 bool vp_states_upload_name(const VpItem *item, unsigned long long nonce, char *dest, size_t cap);
+
+/* Mode is explicit; existing state entry points retain their original behavior. */
+bool vp_sync_list_url(VpSyncKind kind, const char *base_url, const char *rom_id, char *dest, size_t cap);
+bool vp_sync_content_url(VpSyncKind kind, const char *base_url, const char *id, char *dest, size_t cap);
+bool vp_sync_upload_url(VpSyncKind kind, const char *base_url, const char *rom_id,
+                        const char *core, char *dest, size_t cap);
+bool vp_sync_upload_name(VpSyncKind kind, const VpItem *item, unsigned long long nonce, char *dest, size_t cap);
+/* Raw .srm/.sav candidates only; extension does not prove format compatibility. */
+bool vp_saves_supported_name(const char *name);
 
 #endif

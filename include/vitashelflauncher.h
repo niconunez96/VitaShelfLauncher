@@ -325,6 +325,10 @@ bool vp_libretro_thumbnail_url(const VpItem *item, char *destination, size_t cap
 bool vp_safe_cover_png(const unsigned char *data, size_t size);
 
 bool vp_local_import_manifest(VpCatalog *catalog, const char *manifest);
+/* Normalizes a RomM base URL: trims surrounding whitespace and a trailing backslash,
+ * lowercases the scheme, and prepends http:// when the scheme is missing so the catalog and
+ * savestate URL builders agree. Returns false when the result does not fit. */
+bool vp_romm_normalize_base_url(const char *input, char *destination, size_t capacity);
 bool vp_romm_import(VpCatalog *catalog, const char *json);
 bool vp_romm_exchange_pair_code(VpRommConfig *config, const char *code,
                                 VpRommPairBackend backend);

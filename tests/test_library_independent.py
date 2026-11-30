@@ -75,6 +75,8 @@ static float library_modal_progress(void) { return 1.f; }
 #define VP_UI_SOUND_TAB 50
 #define SCE_CTRL_LEFT 64
 #define SCE_CTRL_RIGHT 128
+#define SCE_CTRL_LTRIGGER 1024
+#define SCE_CTRL_RTRIGGER 2048
 """
 
 CASES = r"""
@@ -213,6 +215,26 @@ int main(int argc,char **argv) {
         assert(touch_navigation_pressed(781,488)==SCE_CTRL_TRIANGLE);
         assert(touch_navigation_pressed(782,488)==SCE_CTRL_CIRCLE);
         assert(touch_navigation_pressed(896,488)==0);
+        unsigned long previous=state_screen.generation;
+        handle_library_modal_input(SCE_CTRL_RTRIGGER);
+        assert(state_screen.kind==VP_SYNC_SAVES && state_screen.row==1 && !state_screen.ready);
+        assert(state_requests==3 && last_state_operation==VP_STATE_OP_LIST);
+        assert(state_screen.generation>previous && state_generation==state_screen.generation);
+        state_screen.busy=true;
+        handle_library_modal_input(SCE_CTRL_LTRIGGER);
+        assert(state_screen.kind==VP_SYNC_SAVES && state_requests==3);
+        state_screen.busy=false; state_screen.ready=true; state_screen.local[0].exists=true;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        handle_library_modal_input(SCE_CTRL_LTRIGGER);
+        assert(state_screen.confirm==VP_STATE_OP_PUSH && state_screen.kind==VP_SYNC_SAVES);
+        handle_library_modal_input(SCE_CTRL_CIRCLE);
+        assert(touch_navigation_pressed(800,300)==0 && state_screen.row==1);
+        VpUiRect tab=vp_ui_state_tab(1);
+        unsigned int touch=touch_navigation_pressed(tab.x+1,tab.y+1);
+        assert(touch==SCE_CTRL_RTRIGGER);
+        handle_library_modal_input(touch);
+        assert(state_screen.kind==VP_SYNC_STATES && state_requests==4);
+        assert(state_screen.generation>previous);
         handle_library_modal_input(SCE_CTRL_CIRCLE);
         assert(library_modal==VP_LIBRARY_MODAL_ACTIONS);
         puts("savestate-actions: PASS");

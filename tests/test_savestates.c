@@ -72,6 +72,17 @@ int main(void) {
     assert(!strcmp(name,"A_Game-123.state"));
     assert(vp_states_upload_name(&item,124,url,sizeof(url)) && strcmp(name,url));
     assert(!vp_states_upload_name(&item,123,name,4));
+    assert(vp_sync_list_url(VP_SYNC_SAVES,"https://host/team/states/romm/api","7",url,sizeof(url)));
+    assert(!strcmp(url,"https://host/team/states/romm/api/saves?rom_id=7"));
+    assert(vp_sync_content_url(VP_SYNC_SAVES,"https://host/romm","12",url,sizeof(url)));
+    assert(!strcmp(url,"https://host/romm/api/saves/12/content"));
+    assert(vp_sync_upload_url(VP_SYNC_SAVES,"https://host/romm","7","mGBA",url,sizeof(url)));
+    assert(!strcmp(url,"https://host/romm/api/saves?rom_id=7&emulator=mGBA"));
+    assert(vp_sync_upload_name(VP_SYNC_SAVES,&item,123,name,sizeof(name)));
+    assert(!strcmp(name,"A_Game-123.srm"));
+    assert(vp_saves_supported_name("Game.SRM") && vp_saves_supported_name("Game.sav"));
+    assert(!vp_saves_supported_name("Game.state") && !vp_saves_supported_name("Game.srm.zip"));
+    assert(!vp_saves_supported_name("") && !vp_saves_supported_name("../Game.srm"));
     if (vp_states_list_url("https://:","7",url,sizeof(url)) ||
         vp_states_list_url("https://host:bad","7",url,sizeof(url)) ||
         vp_states_list_url("https://host:65536","7",url,sizeof(url)) ||

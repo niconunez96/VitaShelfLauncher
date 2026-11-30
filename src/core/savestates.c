@@ -364,13 +364,14 @@ static bool base(const char *s, char *out, size_t cap) {
     if (n<4 || strcmp(out+n-4,"/api")) memcpy(out+n,"/api",5);
     return true;
 }
-static bool url(const char *base_url, const char *value_id, const char *core,
+static bool url(VpSyncKind kind, const char *base_url, const char *value_id, const char *core,
                 bool content, char *dest, size_t cap) {
     char prefix[VP_STATE_PATH], encoded[64*3+1]; size_t used=0,i; int n;
     static const char h[]="0123456789ABCDEF";
     if (!dest || !cap) return false;
     dest[0]=0;
-    if (!decimal(value_id) || !base(base_url,prefix,sizeof(prefix))) return false;
+    if ((kind!=VP_SYNC_STATES && kind!=VP_SYNC_SAVES) ||
+        !decimal(value_id) || !base(base_url,prefix,sizeof(prefix))) return false;
     if (core) {
         if (!*core || strlen(core)>=64) return false;
         for (i=0;core[i];i++) {
@@ -381,17 +382,21 @@ static bool url(const char *base_url, const char *value_id, const char *core,
         }
     }
     encoded[used]=0;
-    if (content) n=snprintf(dest,cap,"%s/states/%s/content",prefix,value_id);
-    else n=snprintf(dest,cap,"%s/states?rom_id=%s%s%s",prefix,value_id,core?"&emulator=":"",encoded);
+    const char *resource=kind==VP_SYNC_SAVES?"saves":"states";
+    if (content) n=snprintf(dest,cap,"%s/%s/%s/content",prefix,resource,value_id);
+    else n=snprintf(dest,cap,"%s/%s?rom_id=%s%s%s",prefix,resource,value_id,core?"&emulator=":"",encoded);
     if (n<0 || (size_t)n>=cap) { dest[0]=0; return false; }
     return true;
 }
-bool vp_states_list_url(const char *s,const char *rom,char *out,size_t cap) { return url(s,rom,NULL,false,out,cap); }
-bool vp_states_content_url(const char *s,const char *state,char *out,size_t cap) { return url(s,state,NULL,true,out,cap); }
-bool vp_states_upload_url(const char *s,const char *rom,const char *core,char *out,size_t cap) {
+bool vp_sync_list_url(VpSyncKind kind,const char *s,const char *rom,char *out,size_t cap) { return url(kind,s,rom,NULL,false,out,cap); }
+bool vp_sync_content_url(VpSyncKind kind,const char *s,const char *state,char *out,size_t cap) { return url(kind,s,state,NULL,true,out,cap); }
+bool vp_sync_upload_url(VpSyncKind kind,const char *s,const char *rom,const char *core,char *out,size_t cap) {
     if (!core) { if (out && cap) out[0]=0; return false; }
-    return url(s,rom,core,false,out,cap);
+    return url(kind,s,rom,core,false,out,cap);
 }
+bool vp_states_list_url(const char *s,const char *rom,char *out,size_t cap) { return vp_sync_list_url(VP_SYNC_STATES,s,rom,out,cap); }
+bool vp_states_content_url(const char *s,const char *id,char *out,size_t cap) { return vp_sync_content_url(VP_SYNC_STATES,s,id,out,cap); }
+bool vp_states_upload_url(const char *s,const char *rom,const char *core,char *out,size_t cap) { return vp_sync_upload_url(VP_SYNC_STATES,s,rom,core,out,cap); }
 
 typedef struct { const char *id, *name, *alias; } Core;
 static const Core cores[]={
@@ -436,10 +441,17 @@ bool vp_states_core_matches(const char *remote,const char *local) {
     const Core *a=core_find(remote), *b=core_find(local);
     return a && b && a==b;
 }
-bool vp_states_upload_name(const VpItem *item,unsigned long long nonce,char *dest,size_t cap) {
+bool vp_saves_supported_name(const char *name) {
+    const char *dot;
+    if (!name || !*name || strchr(name,'/') || strchr(name,'\\')) return false;
+    dot=strrchr(name,'.');
+    return dot && dot!=name && (equal(dot,".srm") || equal(dot,".sav"));
+}
+bool vp_sync_upload_name(VpSyncKind kind,const VpItem *item,unsigned long long nonce,char *dest,size_t cap) {
     char stem[VP_PATH]; const char *s,*dot; size_t i,n; int written;
     if (!dest || !cap) return false;
     dest[0]=0;
+    if (kind!=VP_SYNC_STATES && kind!=VP_SYNC_SAVES) return false;
     if (!item || !(s=strrchr(item->launch_target,'/')) || !*++s) return false;
     dot=strrchr(s,'.'); n=dot?(size_t)(dot-s):strlen(s);
     if (!n || n>=sizeof(stem)) return false;
@@ -448,7 +460,10 @@ bool vp_states_upload_name(const VpItem *item,unsigned long long nonce,char *des
         stem[i]=((c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='-')?(char)c:'_';
     }
     stem[n]=0;
-    written=snprintf(dest,cap,"%s-%llu.state",stem,nonce);
+    written=snprintf(dest,cap,"%s-%llu.%s",stem,nonce,kind==VP_SYNC_SAVES?"srm":"state");
     if (written<0 || (size_t)written>=cap) { dest[0]=0; return false; }
     return true;
+}
+bool vp_states_upload_name(const VpItem *item,unsigned long long nonce,char *dest,size_t cap) {
+    return vp_sync_upload_name(VP_SYNC_STATES,item,nonce,dest,cap);
 }

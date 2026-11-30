@@ -11,7 +11,8 @@ static bool failure(VpStateTask *t,const char *message) {
 }
 
 static bool scan_slots(VpStateTask *t) {
-    for (size_t i=0;i<VP_STATE_SLOTS;i++)
+    memset(t->local,0,sizeof(t->local));
+    for (size_t i=0;i<(t->kind==VP_SYNC_SAVES?1:VP_STATE_SLOTS);i++)
         if (!vp_state_local_read(t->paths.slot[i],&t->local[i]))
             return failure(t,"Cannot inspect local savestate slots");
     return true;
@@ -43,9 +44,13 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
     bool ok=false;
     t->error[0]=0;
     t->staging[0]=t->preview_staging[0]=0;
+    if (t->kind!=VP_SYNC_STATES && t->kind!=VP_SYNC_SAVES) return failure(t,"Invalid savestate request");
     if (t->operation==VP_STATE_OP_LIST) {
-        if (!vp_state_paths(item,&t->launches,t->retroarch_root,&t->paths,t->error,sizeof(t->error)) || !scan_slots(t)) return false;
-        if (!vp_states_list_url(config->base_url,item->remote_id,url,sizeof(url)))
+        bool paths_ok=t->kind==VP_SYNC_SAVES?
+            vp_save_paths(item,&t->launches,t->retroarch_root,&t->paths,t->error,sizeof(t->error)):
+            vp_state_paths(item,&t->launches,t->retroarch_root,&t->paths,t->error,sizeof(t->error));
+        if (!paths_ok || !scan_slots(t)) return false;
+        if (!vp_sync_list_url(t->kind,config->base_url,item->remote_id,url,sizeof(url)))
             return failure(t,"Invalid savestate request");
         response=malloc(VP_FETCH_RESPONSE_SIZE);
         if (!response) return failure(t,"Not enough memory for savestate list");
@@ -57,6 +62,7 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
         return ok;
     }
     if (t->operation==VP_STATE_OP_PREVIEW) {
+        if (t->kind==VP_SYNC_SAVES) return true;
         if (snprintf(stage,sizeof(stage),"ux0:data/vitashelflauncher/cache/state-%llu.png",t->nonce)>=(int)sizeof(stage) ||
             !vp_state_prepare_parent(stage)) return failure(t,"Cannot create savestate preview directory");
         if (preview(t,config,stage)) (void)snprintf(t->preview_staging,sizeof(t->preview_staging),"%s",stage);
@@ -64,17 +70,25 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
         t->error[0]=0;
         return true;
     }
-    if (t->slot>=VP_STATE_SLOTS) return failure(t,"Invalid savestate slot");
+    if (t->slot>=(t->kind==VP_SYNC_SAVES?1:VP_STATE_SLOTS)) return failure(t,"Invalid savestate slot");
     if (t->operation==VP_STATE_OP_PULL) {
-        if (t->selected.missing || (t->selected.emulator[0] &&
+        if (t->selected.missing) return failure(t,t->kind==VP_SYNC_SAVES?
+            "Remote save or state is missing":"Savestate core does not match this game");
+        if (t->kind==VP_SYNC_SAVES && !vp_saves_supported_name(t->selected.name))
+            return failure(t,"Only raw .srm or .sav files can be pulled as in-game saves");
+        if (t->kind==VP_SYNC_STATES && (t->selected.emulator[0] &&
             !vp_states_core_matches(t->selected.emulator,t->paths.core_id)))
             return failure(t,"Savestate core does not match this game");
-        if (!vp_states_content_url(config->base_url,t->selected.id,url,sizeof(url)) ||
+        if (!vp_sync_content_url(t->kind,config->base_url,t->selected.id,url,sizeof(url)) ||
             snprintf(stage,sizeof(stage),"%s.vp-%llu.part",t->paths.slot[t->slot],t->nonce)>=(int)sizeof(stage) ||
             !vp_state_prepare_parent(stage)) return failure(t,"Cannot create savestate staging directory");
         if (!vp_states_http_download(config,url,stage,64U*1024U*1024U,t->error,sizeof(t->error))) return false;
+        if (t->kind==VP_SYNC_SAVES && !vp_save_file_raw(stage)) {
+            (void)remove(stage);
+            return failure(t,"Compressed or unreadable saves are not supported; use raw SRAM");
+        }
         (void)snprintf(t->staging,sizeof(t->staging),"%s",stage);
-        if (snprintf(image,sizeof(image),"%s.png",stage)<(int)sizeof(image) && preview(t,config,image))
+        if (t->kind==VP_SYNC_STATES && snprintf(image,sizeof(image),"%s.png",stage)<(int)sizeof(image) && preview(t,config,image))
             (void)snprintf(t->preview_staging,sizeof(t->preview_staging),"%s",image);
         t->error[0]=0;
         return true;
@@ -83,11 +97,13 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
         VpLocalState local;
         if (!vp_state_local_read(t->paths.slot[t->slot],&local) || !local.exists)
             return failure(t,"Local savestate slot is empty");
-        if (!vp_states_upload_url(config->base_url,item->remote_id,t->paths.core_id,url,sizeof(url)) ||
-            !vp_states_upload_name(item,t->nonce,name,sizeof(name))) return failure(t,"Invalid savestate request");
+        if (t->kind==VP_SYNC_SAVES && !vp_save_file_raw(t->paths.slot[t->slot]))
+            return failure(t,"Compressed or unreadable saves are not supported; use raw SRAM");
+        if (!vp_sync_upload_url(t->kind,config->base_url,item->remote_id,t->paths.core_id,url,sizeof(url)) ||
+            !vp_sync_upload_name(t->kind,item,t->nonce,name,sizeof(name))) return failure(t,"Invalid savestate request");
         /* Screenshots are optional; never make a valid state depend on a bad image. */
         image[0]=0;
-        if (local.preview[0]) {
+        if (t->kind==VP_SYNC_STATES && local.preview[0]) {
             unsigned char header[29]; FILE *f=fopen(local.preview,"rb");
             if (f) {
                 if (fread(header,1,sizeof(header),f)==sizeof(header) && vp_safe_cover_png(header,sizeof(header)))
@@ -97,8 +113,9 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
         }
         response=malloc(VP_FETCH_RESPONSE_SIZE);
         if (!response) return failure(t,"Not enough memory for savestate upload");
-        ok=vp_states_http_upload(config,url,t->paths.slot[t->slot],name,image,
-            response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error));
+        ok=t->kind==VP_SYNC_SAVES?
+            vp_saves_http_upload(config,url,t->paths.slot[t->slot],name,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error)):
+            vp_states_http_upload(config,url,t->paths.slot[t->slot],name,image,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error));
         /* A transfer timeout can mean the server accepted it: never auto-retry. */
         free(response);
         return ok;
@@ -108,8 +125,10 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
 
 bool vp_state_task_commit(VpStateTask *t) {
     char image[VP_STATE_PATH];
-    if (t->operation!=VP_STATE_OP_PULL || t->slot>=VP_STATE_SLOTS || !t->staging[0]) return false;
-    if (!vp_state_install(t->staging,t->paths.slot[t->slot]))
+    if (t->operation!=VP_STATE_OP_PULL || t->slot>=(t->kind==VP_SYNC_SAVES?1:VP_STATE_SLOTS) || !t->staging[0]) return false;
+    bool installed=t->kind==VP_SYNC_SAVES?vp_save_install(t->staging,t->paths.slot[t->slot]):
+        vp_state_install(t->staging,t->paths.slot[t->slot]);
+    if (!installed)
         return failure(t,"Cannot replace slot; check storage and .vp-recovery backups");
     t->staging[0]=0;
     if (t->preview_staging[0] &&

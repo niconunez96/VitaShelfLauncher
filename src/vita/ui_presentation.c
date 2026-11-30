@@ -389,6 +389,19 @@ int vp_ui_touch_state_row(int x,int y) {
     for (size_t i=0;i<4;i++) if (inside(vp_ui_state_slot(i),x,y)) return (int)i+1;
     return -1;
 }
+VpUiRect vp_ui_state_tab(size_t tab) {
+    VpUiRect r={608+(int)tab*148,28,140,46};
+    return r;
+}
+int vp_ui_touch_state_tab(int x,int y) {
+    for (size_t i=0;i<2;i++) if (inside(vp_ui_state_tab(i),x,y)) return (int)i;
+    return -1;
+}
+VpUiRect vp_ui_save_local(void) { VpUiRect r={64,276,832,164}; return r; }
+int vp_ui_touch_save_row(int x,int y) {
+    if (inside(vp_ui_state_remote(),x,y)) return 0;
+    return inside(vp_ui_save_local(),x,y)?1:-1;
+}
 
 int vp_ui_touch_library_panel_row(float progress, int x, int y,
                                   VpLibraryModal modal, int rows) {

@@ -412,6 +412,7 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
     assert(strstr(frame_text,"Sincronizar estados\n") && strstr(frame_text,"RomM — 1 de 1\n"));
     assert(strstr(frame_text,"Ranura 0\n") && strstr(frame_text,"Ranura 3\n") && strstr(frame_text,"Ranura vacía\n"));
     assert(strstr(frame_text,"Subir estado\n") && strstr(frame_text,"Descargar estado\n"));
+    assert(strstr(frame_text,"L  Partidas\n") && strstr(frame_text,"Estados  R\n"));
     assert(state_dpad_arrows==8 && state_choose_y==493);
     assert(!strstr(frame_text,"Cruceta: elegir ranura.") && !strstr(frame_text,"D-pad: choose slot."));
     for (int kind=0;kind<4;kind++) {
@@ -432,6 +433,27 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
         assert(strstr(frame_text,operation?"¿Subir la ranura 0?\n":"¿Descargar en la ranura 0?\n"));
         if (directory) {
             char path[1024]; (void)snprintf(path,sizeof(path),"%s/savestate-%s-confirm.png",directory,operation?"push":"pull");
+            assert(!cairo_surface_write_to_png(canvas,path));
+        }
+    }
+    screen.kind=VP_SYNC_SAVES; screen.confirm=VP_STATE_OP_NONE;
+    strcpy(screen.remote.states[0].name,"Game-20261130.srm");
+    strcpy(screen.paths.slot[0],"ux0:data/retroarch/savefiles/Game.srm");
+    settle(frame);
+    assert(strstr(frame_text,"Partida del juego\n") && strstr(frame_text,"Subir partida\n"));
+    assert(strstr(frame_text,"Descargar partida\n") && !strstr(frame_text,"Ranura 3\n"));
+    assert(!strstr(frame_text,"Sin vista previa\n"));
+    if (directory) {
+        char path[1024]; (void)snprintf(path,sizeof(path),"%s/save-sync.png",directory);
+        assert(!cairo_surface_write_to_png(canvas,path));
+    }
+    for (int operation=0;operation<2;operation++) {
+        screen.confirm=operation?VP_STATE_OP_PUSH:VP_STATE_OP_PULL;
+        settle(frame);
+        assert(strstr(frame_text,operation?"¿Subir la partida del juego?\n":"¿Descargar la partida del juego?\n"));
+        assert(strstr(frame_text,"Confirmar\n") && strstr(frame_text,"Cancelar\n"));
+        if (directory) {
+            char path[1024]; (void)snprintf(path,sizeof(path),"%s/save-%s-confirm.png",directory,operation?"push":"pull");
             assert(!cairo_surface_write_to_png(canvas,path));
         }
     }

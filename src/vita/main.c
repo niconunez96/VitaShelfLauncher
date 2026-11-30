@@ -532,7 +532,11 @@ static void load_providers(VpApp *app) {
             *equals++ = '\0';
             trim(line);
             trim(equals);
-            if (strcmp(line, "romm_url") == 0) (void)snprintf(romm_config.base_url, sizeof(romm_config.base_url), "%s", equals);
+            if (strcmp(line, "romm_url") == 0) {
+                char normalized[VP_URL];
+                if (vp_romm_normalize_base_url(equals, normalized, sizeof(normalized)))
+                    (void)snprintf(romm_config.base_url, sizeof(romm_config.base_url), "%s", normalized);
+            }
             else if (strcmp(line, "romm_token") == 0) (void)snprintf(romm_config.token, sizeof(romm_config.token), "%s", equals);
             else if (strcmp(line, "language") == 0) {
                 VpLanguage parsed;
@@ -1111,6 +1115,7 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
     if (kind==VP_JOB_SAVESTATES) {
         VpStateTask *task=&background_job.states;
         memset(task,0,sizeof(*task));
+        task->kind=state_screen.kind;
         task->operation=state_requested;
         task->generation=state_screen.generation;
         task->nonce=(unsigned long long)time(NULL)*1000000ULL+sceKernelGetProcessTimeWide()%1000000ULL;
@@ -1178,12 +1183,12 @@ static bool state_job_start(VpStateOperation operation) {
 static void state_job_publish(bool succeeded,unsigned long revision) {
     VpStateTask *task=&background_job.states;
     const VpItem *current=app.selected_item<app.catalog.count?&app.catalog.items[app.selected_item]:NULL;
-    bool fresh=library_modal==VP_LIBRARY_MODAL_SAVESTATES && current &&
+    bool fresh=library_modal==VP_LIBRARY_MODAL_SAVESTATES && current && task->kind==state_screen.kind &&
         vp_state_result_current(task->generation,state_screen.generation,revision,
             romm_connection.revision,background_job.item.id,current->id);
     if (!fresh) {
         /* Release only this screen's request, never a newer screen's busy flag. */
-        if (task->generation==state_screen.generation) {
+        if (task->generation==state_screen.generation && task->kind==state_screen.kind) {
             state_screen.busy=false;
             state_screen.ready=false;
             (void)snprintf(state_screen.error,sizeof(state_screen.error),"%s",
@@ -1202,8 +1207,9 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
             state_screen.remote=task->remote;
             state_screen.remote_selected=0;
             for (size_t i=0;i<task->remote.count;i++)
-                if (!task->remote.states[i].missing && vp_states_core_matches(
-                    task->remote.states[i].emulator,task->paths.core_id)) {
+                if (!task->remote.states[i].missing && (task->kind==VP_SYNC_SAVES?
+                    vp_saves_supported_name(task->remote.states[i].name):vp_states_core_matches(
+                    task->remote.states[i].emulator,task->paths.core_id))) {
                     state_screen.remote_selected=i;
                     break;
                 }
@@ -1212,10 +1218,12 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
         /* A stale task never gets to promote bytes over the user's local slot. */
         succeeded=vp_state_task_commit(task);
         if (succeeded) memcpy(state_screen.local,task->local,sizeof(state_screen.local));
-        show_notification(&app,succeeded?"Estado descargado en la ranura %u":"No se pudo reemplazar la ranura %u",
+        if (task->kind==VP_SYNC_SAVES)
+            show_notification(&app,succeeded?"Partida descargada en esta Vita":"No se pudo reemplazar la partida local");
+        else show_notification(&app,succeeded?"Estado descargado en la ranura %u":"No se pudo reemplazar la ranura %u",
             (unsigned)task->slot);
     } else if (task->operation==VP_STATE_OP_PUSH && succeeded) {
-        show_notification(&app,"Estado subido como una nueva copia en RomM");
+        show_notification(&app,task->kind==VP_SYNC_SAVES?"Partida subida como una nueva copia en RomM":"Estado subido como una nueva copia en RomM");
     } else if (task->operation==VP_STATE_OP_PREVIEW && succeeded) {
         if (state_screen.remote_preview[0]) (void)remove(state_screen.remote_preview);
         (void)snprintf(state_screen.remote_preview,sizeof(state_screen.remote_preview),"%s",task->preview_staging);
@@ -1235,7 +1243,7 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
         (void)snprintf(state_screen.error,sizeof(state_screen.error),"%s",detail);
     }
     vp_state_task_discard(task);
-    if (succeeded && (task->operation==VP_STATE_OP_LIST) && state_screen.remote.count)
+    if (succeeded && task->kind==VP_SYNC_STATES && (task->operation==VP_STATE_OP_LIST) && state_screen.remote.count)
         (void)state_job_start(VP_STATE_OP_PREVIEW);
     else if (succeeded && task->operation==VP_STATE_OP_PUSH)
         (void)state_job_start(VP_STATE_OP_LIST);
@@ -1744,6 +1752,11 @@ static void settings_finish_ime(VpApp *app) {
         char previous[VP_URL];
         (void)snprintf(previous, sizeof(previous), "%s", value);
         settings_wide_to_text(settings_ime_buffer, value, capacity);
+        if (settings_field == 0) {
+            char normalized[VP_URL];
+            if (vp_romm_normalize_base_url(romm_config.base_url, normalized, sizeof(normalized)))
+                (void)snprintf(romm_config.base_url, sizeof(romm_config.base_url), "%s", normalized);
+        }
         if (settings_field == 0 && strcmp(previous, value) != 0) {
 #ifdef VP_IMAGE_SERVICE_AUTH_CLIENT
             if (image_proxy_auto_default && !romm_config.image_proxy_url[0]) {
@@ -2858,7 +2871,7 @@ static void prepare_shell_gpu(VpUiFrame *frame, VpApp *app) {
             state_textures[index]=NULL;
         }
         state_textures_dirty=false;
-        if (frame->states) {
+        if (frame->states && state_screen.kind==VP_SYNC_STATES) {
             if (state_screen.remote_preview[0]) state_textures[0]=load_texture_file("savestate",state_screen.remote_preview);
             for (index=0;index<VP_STATE_SLOTS;index++)
                 if (state_screen.local[index].preview[0])
@@ -2960,6 +2973,9 @@ static void handle_library_modal_input(unsigned int pressed) {
     if (library_modal==VP_LIBRARY_MODAL_SAVESTATES) {
         VpStateOperation operation=VP_STATE_OP_NONE;
         VpStateInput input;
+        VpSyncKind previous_kind=state_screen.kind;
+        char previous_preview[VP_STATE_PATH];
+        (void)snprintf(previous_preview,sizeof(previous_preview),"%s",state_screen.remote_preview);
         if (pressed&SCE_CTRL_CIRCLE) {
             if (state_screen.confirm!=VP_STATE_OP_NONE)
                 (void)vp_state_screen_input(&state_screen,VP_STATE_INPUT_BACK);
@@ -2969,7 +2985,9 @@ static void handle_library_modal_input(unsigned int pressed) {
             }
             return;
         }
-        if (pressed&SCE_CTRL_UP) input=VP_STATE_INPUT_UP;
+        if (pressed&SCE_CTRL_LTRIGGER) input=VP_STATE_INPUT_PREVIOUS_TAB;
+        else if (pressed&SCE_CTRL_RTRIGGER) input=VP_STATE_INPUT_NEXT_TAB;
+        else if (pressed&SCE_CTRL_UP) input=VP_STATE_INPUT_UP;
         else if (pressed&SCE_CTRL_DOWN) input=VP_STATE_INPUT_DOWN;
         else if (pressed&SCE_CTRL_LEFT) input=VP_STATE_INPUT_LEFT;
         else if (pressed&SCE_CTRL_RIGHT) input=VP_STATE_INPUT_RIGHT;
@@ -2977,8 +2995,13 @@ static void handle_library_modal_input(unsigned int pressed) {
         else if (pressed&SCE_CTRL_SQUARE) input=VP_STATE_INPUT_PULL;
         else if (pressed&SCE_CTRL_TRIANGLE) input=VP_STATE_INPUT_REFRESH;
         else return;
-        if (state_screen.ready || input==VP_STATE_INPUT_REFRESH)
+        if (state_screen.ready || input==VP_STATE_INPUT_REFRESH ||
+            input==VP_STATE_INPUT_PREVIOUS_TAB || input==VP_STATE_INPUT_NEXT_TAB)
             operation=vp_state_screen_input(&state_screen,input);
+        if (state_screen.kind!=previous_kind) {
+            state_generation=state_screen.generation;
+            if (previous_preview[0]) (void)remove(previous_preview);
+        }
         if (operation!=VP_STATE_OP_NONE) {
             if (operation==VP_STATE_OP_PREVIEW || operation==VP_STATE_OP_LIST) {
                 if (state_screen.remote_preview[0]) (void)remove(state_screen.remote_preview);
@@ -3111,7 +3134,13 @@ static unsigned int touch_navigation_pressed(int x, int y) {
                 }
                 return vp_ui_touch_back(x,y)?SCE_CTRL_CIRCLE:0;
             }
-            slot=vp_ui_touch_state_row(x,y);
+            slot=vp_ui_touch_state_tab(x,y);
+            if (slot>=0) {
+                VpSyncKind kind=slot==0?VP_SYNC_SAVES:VP_SYNC_STATES;
+                if (state_screen.kind==kind) return 0;
+                return slot==0?SCE_CTRL_LTRIGGER:SCE_CTRL_RTRIGGER;
+            }
+            slot=state_screen.kind==VP_SYNC_SAVES?vp_ui_touch_save_row(x,y):vp_ui_touch_state_row(x,y);
             if (slot>=0) {
                 state_screen.row=(size_t)slot;
                 if (slot==0 && x>=780) return x<836?SCE_CTRL_LEFT:SCE_CTRL_RIGHT;

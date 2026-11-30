@@ -77,6 +77,9 @@ int main(int argc, char **argv) {
         result = vp_states_http_download(&config, argv[3], argv[5],
                                          (size_t)strtoul(argv[9], NULL, 10),
                                          error, sizeof(error));
+    } else if (strcmp(argv[1], "upload-save") == 0) {
+        result = vp_saves_http_upload(&config, argv[3], argv[6], argv[7],
+                                      response, capacity, error, sizeof(error));
     } else {
         result = vp_states_http_upload(&config, argv[3], argv[6], argv[7],
                                        strcmp(argv[8], "-") == 0 ? NULL : argv[8],

@@ -9,11 +9,12 @@ typedef enum {
 typedef enum {
     VP_STATE_INPUT_UP, VP_STATE_INPUT_DOWN, VP_STATE_INPUT_LEFT, VP_STATE_INPUT_RIGHT,
     VP_STATE_INPUT_CROSS, VP_STATE_INPUT_PUSH, VP_STATE_INPUT_PULL, VP_STATE_INPUT_BACK,
-    VP_STATE_INPUT_REFRESH
+    VP_STATE_INPUT_REFRESH, VP_STATE_INPUT_PREVIOUS_TAB, VP_STATE_INPUT_NEXT_TAB
 } VpStateInput;
 
 /* UI-owned; a background task never writes this object. */
 typedef struct {
+    VpSyncKind kind;
     VpStatePaths paths;
     VpLocalState local[VP_STATE_SLOTS];
     VpStateList remote;
@@ -27,6 +28,7 @@ typedef struct {
 
 /* Immutable command and worker-owned result. Keep off the Vita thread stack. */
 typedef struct {
+    VpSyncKind kind;
     VpStateOperation operation;
     unsigned long generation;
     unsigned long long nonce;
@@ -42,6 +44,7 @@ typedef struct {
 } VpStateTask;
 
 void vp_state_screen_init(VpStateScreen *screen);
+size_t vp_state_screen_local_count(const VpStateScreen *screen);
 bool vp_state_screen_can_pull(const VpStateScreen *screen);
 VpStateOperation vp_state_screen_input(VpStateScreen *screen, VpStateInput input);
 bool vp_state_result_current(unsigned long request, unsigned long current,
