@@ -1569,6 +1569,55 @@ static bool vp_join_url(char *destination, size_t capacity,
     return true;
 }
 
+bool vp_romm_normalize_base_url(const char *input, char *destination, size_t capacity) {
+    const char *start;
+    const char *prefix = NULL;
+    size_t length, prefix_length, scheme_length = 0, used, i;
+    bool has_scheme = false;
+    if (destination == NULL || capacity == 0) return false;
+    destination[0] = '\0';
+    if (input == NULL) return true;
+    start = input;
+    while (*start == ' ' || *start == '\t' || *start == '\r' || *start == '\n') start++;
+    length = strlen(start);
+    while (length > 0) {
+        char trailing = start[length - 1];
+        if (trailing == ' ' || trailing == '\t' || trailing == '\r' || trailing == '\n' ||
+            trailing == '\\') length--;
+        else break;
+    }
+    if (length == 0) return true;
+    for (i = 0; i + 2 < length; i++) {
+        if (start[i] == ':' && start[i + 1] == '/' && start[i + 2] == '/') {
+            has_scheme = true;
+            scheme_length = i;
+            break;
+        }
+    }
+    if (!has_scheme) {
+        /* A scheme-less host is common in hand-edited configs; mirror the image-service
+         * behavior and default to plain HTTP so both catalog and savestate builders agree. */
+        prefix = (length >= 2 && start[0] == '/' && start[1] == '/') ? "http:" : "http://";
+    }
+    prefix_length = prefix != NULL ? strlen(prefix) : 0;
+    if (prefix_length + length + 1 > capacity) return false;
+    used = 0;
+    if (prefix_length > 0) {
+        memcpy(destination, prefix, prefix_length);
+        used = prefix_length;
+    }
+    memcpy(destination + used, start, length);
+    used += length;
+    destination[used] = '\0';
+    if (has_scheme) {
+        for (i = 0; i < scheme_length; i++) {
+            if (destination[i] >= 'A' && destination[i] <= 'Z')
+                destination[i] = (char)(destination[i] - 'A' + 'a');
+        }
+    }
+    return true;
+}
+
 bool vp_url_escape(const char *url, char *destination, size_t capacity) {
     static const char hex[] = "0123456789ABCDEF";
     const unsigned char *cursor;

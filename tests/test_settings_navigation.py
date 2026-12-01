@@ -31,6 +31,7 @@ static VpApp app;
 static VpRommConfig romm_config;
 static VpHomebrewConfig homebrew_config;
 static VpLaunchConfig launch_config;
+static char retroarch_root[512]="ux0:data/retroarch";
 static char steamgrid_api_key[VP_TEXT];
 static char active_theme[VP_TEXT]="default";
 static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
@@ -193,6 +194,7 @@ int main(void) {
 static VpRommConfig romm_config;
 static VpHomebrewConfig homebrew_config;
 static VpLaunchConfig launch_config;
+static char retroarch_root[512]="ux0:data/retroarch";
 static char steamgrid_api_key[VP_TEXT];
 static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
 static VpApp app;
@@ -213,7 +215,7 @@ int main(void) {
           "image_proxy_url=http://127.0.0.1:2/image\nhomebrew_catalog=http://127.0.0.1:3/catalog\n"
            "steamgriddb_api_key=steamgrid-fixture\nactive_theme=default\nactive_view=list\nlaunch_psx=RETROVITA:pcsx_rearmed\n"
              "launch_rom.42=RETROVITA:app0:/mame2000_libretro.self\n"
-              "tls_debug=1\ntls12=0\nhttp_debug=1\nlanguage=en\n",file);
+               "tls_debug=1\ntls12=0\nhttp_debug=1\nlanguage=en\nretroarch_root=uma0:data/retroarch\n",file);
 
     assert(!fclose(file));
     vp_launch_config_init(&launch_config);
@@ -221,6 +223,7 @@ int main(void) {
     assert(romm_config.tls_debug && !romm_config.tls12 && romm_config.http_debug);
     assert(vp_language_current()==VP_LANG_EN);
     assert(app.active_view==VP_VIEW_LIST); /* user view wins over the theme default */
+    assert(!strcmp(retroarch_root,"uma0:data/retroarch"));
     assert(ui_preferences.wallpaper==0 && ui_preferences.text_color==VP_UI_TEXT_COLOR_WHITE && ui_preferences.animated);
     assert(vp_ui_preferences_set(&ui_preferences,"ui_wallpaper","violet"));
     assert(vp_ui_preferences_set(&ui_preferences,"ui_text_color","dark"));
@@ -239,6 +242,7 @@ int main(void) {
     assert(ui_preferences.wallpaper==1 && ui_preferences.text_color==VP_UI_TEXT_COLOR_DARK && !ui_preferences.animated);
     assert(!strcmp(romm_config.token,"test-fixture"));
     assert(!strcmp(steamgrid_api_key,"steamgrid-fixture"));
+    assert(!strcmp(retroarch_root,"uma0:data/retroarch"));
     assert(!strcmp(romm_config.image_proxy_url,"http://127.0.0.1:2/image"));
     assert(!strcmp(homebrew_config.catalog_url,"http://127.0.0.1:3/catalog"));
     const VpLaunchProfile *profile=vp_launch_config_find(&launch_config,"psx");
@@ -322,6 +326,7 @@ int main(void) {
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
 #include "i18n.h"
+#include "savestate_sync.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -329,7 +334,7 @@ int main(void) {
 #include <string.h>
 enum { SCE_CTRL_UP=1, SCE_CTRL_DOWN=2, SCE_CTRL_CROSS=4, SCE_CTRL_CIRCLE=8,
        SCE_CTRL_SQUARE=16, SCE_CTRL_TRIANGLE=32, SCE_CTRL_LEFT=64, SCE_CTRL_RIGHT=128,
-       SCE_CTRL_SELECT=256 };
+       SCE_CTRL_SELECT=256, SCE_CTRL_LTRIGGER=1024, SCE_CTRL_RTRIGGER=2048 };
 enum { VP_UI_SOUND_NAVIGATION, VP_UI_SOUND_ENTER, VP_UI_SOUND_BACK, VP_UI_SOUND_TAB,
        VP_JOB_DOWNLOAD_ROM, VP_JOB_PAIR_AND_SYNC, VP_JOB_CHECK_STEAMGRID, VP_JOB_CHECK_IMAGES,
        VP_JOB_SYNC_PROVIDERS, VP_JOB_SYNC_COVERS, VP_JOB_SYNC_STEAMGRID };
@@ -342,6 +347,7 @@ static VpApp app;
 static size_t platform_group_count,visible_count_cache,visible_indexes[256];
 static size_t list_start,grid_start;
 static VpLibraryModal library_modal=VP_LIBRARY_MODAL_NONE;
+static VpStateScreen state_screen;
 static size_t library_modal_row;
 static float panel_progress=1.f;
 static float library_modal_progress(void) { return panel_progress; }

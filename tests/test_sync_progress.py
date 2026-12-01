@@ -16,12 +16,13 @@ class SyncProgressTests(unittest.TestCase):
         covers = worker[worker.index("    } else if (kind == VP_JOB_SYNC_COVERS) {"):
                         worker.index("    } else if (kind == VP_JOB_SCAN_LOCAL) {")]
         steamgrid = worker[worker.index("    } else if (kind == VP_JOB_SYNC_STEAMGRID) {"):
-                           worker.index("    } else {\n        VpTransferBackend")]
+                           worker.index("    } else if (kind==VP_JOB_SAVESTATES) {")]
         prefix = r'''
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
 #include "integrations.h"
 #include "i18n.h"
+#include "savestate_sync.h"
 #include <pthread.h>
 #include <assert.h>
 #include <stdio.h>

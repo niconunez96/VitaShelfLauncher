@@ -862,6 +862,34 @@ static void test_url_escape(void) {
     assert(escaped[0] == '\0');
 }
 
+static void test_romm_base_url_normalize(void) {
+    char out[VP_URL];
+
+    /* A scheme-less host (the config.ini bug) gets http:// so base() accepts it. */
+    assert(vp_romm_normalize_base_url("192.168.1.22", out, sizeof(out)));
+    assert(strcmp(out, "http://192.168.1.22") == 0);
+    /* Surrounding whitespace and a stray trailing backslash are dropped. */
+    assert(vp_romm_normalize_base_url(" 192.168.1.22\\ \t", out, sizeof(out)));
+    assert(strcmp(out, "http://192.168.1.22") == 0);
+    /* An existing scheme is preserved; only the scheme is lowercased, not the host. */
+    assert(vp_romm_normalize_base_url("HTTP://192.168.1.22:8080", out, sizeof(out)));
+    assert(strcmp(out, "http://192.168.1.22:8080") == 0);
+    assert(vp_romm_normalize_base_url("https://RomM.Local/RomM", out, sizeof(out)));
+    assert(strcmp(out, "https://RomM.Local/RomM") == 0);
+    /* Protocol-relative input becomes http://. */
+    assert(vp_romm_normalize_base_url("  //romm.local  ", out, sizeof(out)));
+    assert(strcmp(out, "http://romm.local") == 0);
+    /* Empty input stays empty. */
+    assert(vp_romm_normalize_base_url("   ", out, sizeof(out)));
+    assert(out[0] == '\0');
+    assert(vp_romm_normalize_base_url(NULL, out, sizeof(out)));
+    assert(out[0] == '\0');
+    /* A result that does not fit fails and leaves an empty buffer. */
+    assert(!vp_romm_normalize_base_url("https://romm.local", out, 8));
+    assert(out[0] == '\0');
+    assert(!vp_romm_normalize_base_url("x", NULL, 0));
+}
+
 static void test_theme(void) {
     VpTheme theme;
     VpView view = VP_VIEW_GRID;
@@ -1313,6 +1341,7 @@ int main(void) {
     test_launch_profiles();
     test_romm_content_download();
     test_url_escape();
+    test_romm_base_url_normalize();
     test_theme();
     test_local_library();
     test_romm_pair_code_exchange();

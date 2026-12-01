@@ -5,8 +5,39 @@ TEST = build/test_core
 
 .PHONY: test test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
 
-test: $(TEST) test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation
+test: $(TEST) test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation test-savestates
 	$(TEST)
+
+.PHONY: test-savestates
+test-savestates: build/test_savestates build/test_savestate_store build/test_savestate_session build/test_savestate_sync build/test_savestate_ui
+	build/test_savestates
+	build/test_savestate_store
+	build/test_savestate_session
+	build/test_savestate_sync
+	build/test_savestate_ui
+	python3 tests/test_savestate_http.py
+	python3 tests/test_savestate_publication.py
+	python3 tests/test_savestate_retry.py
+
+build/test_savestates: src/core/vitashelflauncher.c src/core/savestates.c tests/test_savestates.c include/savestates.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) src/core/vitashelflauncher.c src/core/savestates.c tests/test_savestates.c -o $@
+
+build/test_savestate_store: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_store.c tests/test_savestate_store.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_store.c tests/test_savestate_store.c -o $@
+
+build/test_savestate_session: src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c src/vita/savestate_sync.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c -o $@
+
+build/test_savestate_sync: src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c -o $@
+
+build/test_savestate_ui: src/vita/ui_presentation.c src/core/i18n.c tests/test_savestate_ui.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita src/vita/ui_presentation.c src/core/i18n.c tests/test_savestate_ui.c -lm -o $@
 
 test-i18n: build/test_i18n
 	build/test_i18n
@@ -87,9 +118,9 @@ test-assets:
 test-renderer: build/test_renderer
 	build/test_renderer
 
-build/test_renderer: src/vita/ui_renderer.c src/vita/ui_renderer.h src/vita/ui_presentation.c src/vita/ui_presentation.h src/vita/ui_text.c src/vita/ui_text.h src/vita/ui_backdrop.c src/vita/ui_backdrop.h src/core/vitashelflauncher.c tests/preview_renderer.c tests/ui_stubs/vita2d.h tests/ui_stubs/psp2/io/fcntl.h tests/ui_stubs/psp2/kernel/processmgr.h include/vitashelflauncher.h
+build/test_renderer: src/vita/ui_renderer.c src/vita/ui_renderer.h src/vita/ui_presentation.c src/vita/ui_presentation.h src/vita/ui_text.c src/vita/ui_text.h src/vita/ui_backdrop.c src/vita/ui_backdrop.h src/vita/savestate_session.c src/vita/savestate_sync.h src/core/vitashelflauncher.c src/core/savestates.c include/savestates.h src/core/i18n.c tests/preview_renderer.c tests/ui_stubs/vita2d.h tests/ui_stubs/psp2/io/fcntl.h tests/ui_stubs/psp2/kernel/processmgr.h include/vitashelflauncher.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -DVP_UI_TESTING -Isrc/vita -Itests/ui_stubs $$(pkg-config --cflags cairo freetype2 libpng) src/core/vitashelflauncher.c src/vita/ui_presentation.c src/vita/ui_text.c src/vita/ui_backdrop.c src/vita/ui_renderer.c tests/preview_renderer.c $$(pkg-config --libs cairo freetype2 libpng) -lm -pthread -o $@
+	$(CC) $(CFLAGS) -DVP_UI_TESTING -Isrc/vita -Itests/ui_stubs $$(pkg-config --cflags cairo freetype2 libpng) src/core/vitashelflauncher.c src/core/savestates.c src/core/i18n.c src/vita/savestate_session.c src/vita/ui_presentation.c src/vita/ui_text.c src/vita/ui_backdrop.c src/vita/ui_renderer.c tests/preview_renderer.c $$(pkg-config --libs cairo freetype2 libpng) -lm -pthread -o $@
 
 $(TEST): $(CORE) tests/test_core.c include/vitashelflauncher.h
 	@mkdir -p build

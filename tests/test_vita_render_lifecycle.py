@@ -190,10 +190,18 @@ class VitaRenderLifecycleTests(unittest.TestCase):
         auto_scan = loop.index("background_job_start(VP_JOB_SCAN_LOCAL,NULL,NULL,NULL)")
         self.assertLess(poll, dispatch)
         self.assertLess(dispatch, auto_scan)
-        download = function_body("static bool start_next_download(void)")
+        download = function_body("static bool start_next_download(void) {")
         self.assertIn("if (pending_user_job.active)", download)
         self.assertLess(download.index("if (pending_user_job.active)"),
-                        download.index("vp_download_queue_start_next("))
+                         download.index("vp_download_queue_start_next("))
+
+    def test_state_admission_retries_tick_after_explicit_jobs_before_input(self):
+        body = function_body("int main(void)")
+        loop = body[body.index("for (;;) {") : body.index("\n    vp_ui_shutdown();")]
+        retry = loop.index("state_job_retry_poll();")
+        self.assertLess(loop.index("background_job_poll(&app);"), retry)
+        self.assertLess(loop.index("start_pending_user_job()"), retry)
+        self.assertLess(retry, loop.index("sceCtrlPeekBufferPositive("))
 
     def test_psp_x_launch_uses_the_bundled_plugin_without_a_bubble(self):
         activate = function_body("static void activate_selected")

@@ -5,6 +5,7 @@
 #include "ui_text.h"
 #include "ui_presentation.h"
 #include "integrations.h"
+#include "savestate_sync.h"
 
 /* Read-only presentation snapshot. All catalog actions remain in main/core. */
 typedef struct {
@@ -22,6 +23,8 @@ typedef struct {
     size_t library_modal_row;
     int library_modal_rows;
     float library_modal_progress;
+    const VpStateScreen *states;
+    vita2d_texture *state_previews[VP_STATE_SLOTS+1];
     int settings_section, settings_field;
     bool settings_detail, settings_integration_open;
     int settings_integration;

@@ -181,6 +181,16 @@ class PullRequestTitleValidationTests(unittest.TestCase):
 
 
 class WorkflowContractTests(unittest.TestCase):
+    def test_host_ci_installs_and_checks_libcurl_before_running_tests(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        host = workflow.split("  host-tests:\n", 1)[1].split("  build-vpk:\n", 1)[0]
+        self.assertIn("sudo apt-get update", host)
+        self.assertIn("sudo apt-get install --yes pkg-config libcurl4-openssl-dev", host)
+        self.assertIn("pkg-config --exists libcurl", host)
+        self.assertLess(host.index("sudo apt-get update"), host.index("sudo apt-get install"))
+        self.assertLess(host.index("sudo apt-get install"), host.index("pkg-config --exists libcurl"))
+        self.assertLess(host.index("pkg-config --exists libcurl"), host.index("make test"))
+
     def test_ci_workflow_gates_release_and_uploads_the_vpk(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("pull_request:", workflow)
