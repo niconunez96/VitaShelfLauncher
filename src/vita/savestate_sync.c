@@ -1,9 +1,12 @@
 #define _POSIX_C_SOURCE 200809L
 #include "savestate_sync.h"
 #include "savestate_http.h"
+#include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static bool failure(VpStateTask *t,const char *message) {
     (void)snprintf(t->error,sizeof(t->error),"%s",message);
@@ -16,6 +19,19 @@ static bool scan_slots(VpStateTask *t) {
         if (!vp_state_local_read(t->paths.slot[i],&t->local[i]))
             return failure(t,"Cannot inspect local savestate slots");
     return true;
+}
+
+static void platform_component(const char *platform,char *out,size_t cap) {
+    size_t n=0;
+    if (!out || !cap) return;
+    for (size_t i=0; platform && platform[i] && n+1<cap; i++) {
+        unsigned char c=(unsigned char)platform[i];
+        if (isalnum(c) || c=='-' || c=='_') out[n++]=(char)tolower(c);
+        else if (n && out[n-1]!='_') out[n++]='_';
+    }
+    while (n && out[n-1]=='_') n--;
+    if (!n) (void)snprintf(out,cap,"unknown");
+    else out[n]=0;
 }
 
 static bool preview(VpStateTask *t,const VpRommConfig *config,const char *staging) {
@@ -62,8 +78,10 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
         return ok;
     }
     if (t->operation==VP_STATE_OP_PREVIEW) {
+        char platform[64];
         if (t->kind==VP_SYNC_SAVES) return true;
-        if (snprintf(stage,sizeof(stage),"ux0:data/vitashelflauncher/cache/state-%llu.png",t->nonce)>=(int)sizeof(stage) ||
+        platform_component(item?item->platform:"",platform,sizeof(platform));
+        if (snprintf(stage,sizeof(stage),"ux0:data/vitashelflauncher/cache/rommstate/%s/state-%llu.png",platform,t->nonce)>=(int)sizeof(stage) ||
             !vp_state_prepare_parent(stage)) return failure(t,"Cannot create savestate preview directory");
         if (preview(t,config,stage)) (void)snprintf(t->preview_staging,sizeof(t->preview_staging),"%s",stage);
         /* A missing/unsupported optional picture is not a failed state operation. */
@@ -149,6 +167,34 @@ bool vp_state_task_commit(VpStateTask *t) {
         (void)rename(t->preview_staging,image);
     (void)scan_slots(t);
     return true;
+}
+
+static bool preview_name(const char *name) {
+    return name && strncmp(name,"state-",6)==0 && strstr(name,".png");
+}
+
+void vp_state_preview_cache_cleanup(void) {
+    const char *root="ux0:data/vitashelflauncher/cache/rommstate";
+    DIR *dir=opendir(root);
+    struct dirent *entry;
+    if (!dir) return;
+    while ((entry=readdir(dir))!=NULL) {
+        char console[VP_STATE_PATH], path[VP_STATE_PATH];
+        DIR *sub;
+        struct dirent *file;
+        if (entry->d_name[0]=='.') continue;
+        if (snprintf(console,sizeof(console),"%s/%s",root,entry->d_name)>=(int)sizeof(console)) continue;
+        sub=opendir(console);
+        if (!sub) continue;
+        while ((file=readdir(sub))!=NULL) {
+            if (file->d_name[0]=='.' || !preview_name(file->d_name)) continue;
+            if (snprintf(path,sizeof(path),"%s/%s",console,file->d_name)>=(int)sizeof(path)) continue;
+            (void)remove(path);
+        }
+        closedir(sub);
+        (void)rmdir(console);
+    }
+    closedir(dir);
 }
 
 void vp_state_task_discard(VpStateTask *t) {

@@ -12,6 +12,12 @@ static int downloads,uploads,updates,preview_requests;
 static bool transfer_ok=true;
 static bool save_mode;
 static const char *download_bytes="remote bytes";
+static size_t download_len;
+static const unsigned char preview_png[]={
+    0x89,'P','N','G',0x0D,0x0A,0x1A,0x0A,
+    0,0,0,13,'I','H','D','R',
+    0,0,0,1,0,0,0,1,8,6,0,0,0
+};
 static const char *metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"remote.state\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"gpsp\"}]";
 static void put(const char *path,const char *bytes) {
     FILE *f=fopen(path,"wb"); assert(f);
@@ -33,9 +39,20 @@ bool vp_states_http_download(const VpRommConfig *c,const char *url,const char *p
     if (strstr(url,"/screenshots/")) {
         preview_requests++;
         (void)snprintf(expected,sizeof(expected),"%s/api/screenshots/5/content",c->base_url);
-    } else (void)snprintf(expected,sizeof(expected),"%s/api/%s/9/content",c->base_url,save_mode?"saves":"states");
+        assert(!strcmp(url,expected));
+        if (transfer_ok) {
+            FILE *f=fopen(path,"wb"); assert(f);
+            assert(fwrite(preview_png,1,sizeof(preview_png),f)==sizeof(preview_png)); assert(!fclose(f));
+        }
+        return transfer_ok;
+    }
+    (void)snprintf(expected,sizeof(expected),"%s/api/%s/9/content",c->base_url,save_mode?"saves":"states");
     assert(!strcmp(url,expected));
-    if (transfer_ok) put(path,download_bytes);
+    if (transfer_ok) {
+        size_t n=download_len?download_len:strlen(download_bytes);
+        FILE *f=fopen(path,"wb"); assert(f);
+        assert(fwrite(download_bytes,1,n,f)==n); assert(!fclose(f));
+    }
     return transfer_ok;
 }
 bool vp_saves_http_upload(const VpRommConfig *c,const char *url,const char *source,const char *name,
@@ -103,6 +120,21 @@ int main(void) {
     vp_state_task_discard(task); expect(task->paths.slot[0],"remote bytes");
     strcpy(config.base_url,"https://fixture.invalid/romm");
     task->selected.screenshot_id[0]=0; task->nonce=12345;
+    /* Preview snapshots are grouped by console under cache/rommstate/<platform>. */
+    {
+        char expected[VP_STATE_PATH];
+        strcpy(item.platform,"Super Nintendo!");
+        task->operation=VP_STATE_OP_PREVIEW;
+        task->selected.screenshot_id[0]='5'; task->selected.screenshot_id[1]=0;
+        task->nonce=777;
+        assert(vp_state_task_run(task,&config,&item));
+        assert(snprintf(expected,sizeof(expected),"ux0:data/vitashelflauncher/cache/rommstate/super_nintendo/state-777.png")<(int)sizeof(expected));
+        assert(!strcmp(task->preview_staging,expected));
+        vp_state_task_discard(task);
+        task->selected.screenshot_id[0]=0;
+    }
+    strcpy(item.platform,"gba");
+    task->nonce=12345;
     transfer_ok=true; task->operation=VP_STATE_OP_PUSH;
     assert(vp_state_task_run(task,&config,&item)); assert(uploads==1);
     expect(task->paths.slot[0],"remote bytes");
@@ -146,7 +178,18 @@ int main(void) {
     task->slot=1;
     assert(!vp_state_task_run(task,&config,&item));
     assert(!remove(task->paths.slot[0])); assert(!rmdir("savefiles/gpSP")); assert(!rmdir("savefiles"));
-    assert(!rmdir("states")); assert(!chdir("/")); assert(!rmdir(root));
+    assert(!rmdir("states"));
+    {
+        char preview_dir[512];
+        assert(snprintf(preview_dir,sizeof(preview_dir),"ux0:data/vitashelflauncher/cache/rommstate/super_nintendo")<(int)sizeof(preview_dir));
+        (void)rmdir(preview_dir);
+        (void)rmdir("ux0:data/vitashelflauncher/cache/rommstate");
+        (void)rmdir("ux0:data/vitashelflauncher/cache");
+        (void)rmdir("ux0:data/vitashelflauncher");
+        (void)rmdir("ux0:data");
+        (void)rmdir("ux0:");
+    }
+    assert(!chdir("/")); assert(!rmdir(root));
     puts("savestate worker staging, failure, confirmed core override and upload: PASS");
     free(task); return 0;
 }
