@@ -33,6 +33,8 @@ class RommPairingTests(unittest.TestCase):
 
         state = source[source.index("typedef enum {\n    VP_JOB_NONE"):
                        source.index("static VpDownloadQueue download_queue;")]
+        retry = source[source.index("#define VP_STATE_RETRY_LIMIT"):]
+        retry = retry[:retry.index("} state_retry;") + len("} state_retry;")]
         prefix = r'''
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
@@ -162,10 +164,24 @@ int main(void) {
     romm_connection.state=VP_ROMM_INVALID_TOKEN;romm_check_pending=false;
     request_romm_check();
     assert(romm_check_pending && romm_connection.state==VP_ROMM_INVALID_TOKEN);
+
+    /* A waiting state list reserves automatic admission, not explicit pairing. */
+    background_job.active=false;create_error=0;
+    state_retry.active=true;
+    assert(!start_next_download());
+    assert(romm_check_pending && launches==4);
+    assert(download_queue.entries[0].state==VP_DOWNLOAD_PENDING);
+    state_retry.active=false;
+    assert(start_next_download());
+    assert(launches==5 && background_job.kind==VP_JOB_VALIDATE_ROMM && !romm_check_pending);
+    background_job.active=false;
+    assert(start_next_download());
+    assert(launches==6 && background_job.kind==VP_JOB_DOWNLOAD_ROM);
+    assert(download_queue.entries[0].state==VP_DOWNLOAD_DOWNLOADING);
     puts("RomM pairing: busy queue, priority, code snapshot, duplicate, stale, thread failure and honest check queue: PASS");
 }
 '''
-        code = prefix + state + worker + "\n".join(body(signature) for signature in (
+        code = prefix + retry + state + worker + "\n".join(body(signature) for signature in (
             "static void request_romm_check(", "static bool background_job_start(",
             "static bool request_user_job(", "static bool start_pending_user_job(",
             "static bool sync_cover_metadata(", "static bool start_pending_romm_pairing(",

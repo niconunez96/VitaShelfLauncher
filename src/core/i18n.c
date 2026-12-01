@@ -205,6 +205,8 @@ static const VpTranslation translations[] = {
     {"Confirmar", "Confirm"},
     {"Cancelar", "Cancel"},
     {"Hay otra tarea en curso. Triángulo para reintentar.", "Another task is running. Triangle retries."},
+    {"Hay otra tarea en curso. Reintentando automáticamente...", "Another task is running. Retrying automatically..."},
+    {"No se pudo iniciar la sincronización. Triángulo para reintentar.", "Could not start sync. Triangle retries."},
     {"El juego o servidor cambió. Vuelve a abrir esta pantalla.", "Game or server changed. Reopen this screen."},
     {"Conecta RomM en Ajustes para sincronizar estados.", "Connect RomM in Settings to sync states."},
     {"Estado descargado en la ranura %u", "State downloaded into slot %u"},

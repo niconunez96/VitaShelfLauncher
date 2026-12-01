@@ -17,6 +17,7 @@ test-savestates: build/test_savestates build/test_savestate_store build/test_sav
 	build/test_savestate_ui
 	python3 tests/test_savestate_http.py
 	python3 tests/test_savestate_publication.py
+	python3 tests/test_savestate_retry.py
 
 build/test_savestates: src/core/vitashelflauncher.c src/core/savestates.c tests/test_savestates.c include/savestates.h
 	@mkdir -p build

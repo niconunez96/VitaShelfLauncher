@@ -39,6 +39,8 @@ Default NDS, 3DS, and Dreamcast launch profiles are included; no INI override is
 For an installed RomM game launched through RetroArch, press **Square → Saves & states**.
 The screen opens on **States**. Press **L/R** or tap a tab to switch between **Saves** (in-game progress) and **States** (emulator snapshots). Switching tabs refreshes that mode's list; it does not transfer game data. Tabs are locked during a transfer or confirmation dialog.
 
+If another background task occupies the worker, opening or refreshing a tab retries automatically up to **five times, two seconds apart**. You can leave or switch tabs while waiting. If all attempts are exhausted, **Triangle** remains available to refresh manually and start a new retry cycle. Only starting a list refresh is retried—not failed network requests, uploads, or downloads.
+
 ### In-game saves
 
 1. Save using the game's own save feature, then close RetroArch before transferring.

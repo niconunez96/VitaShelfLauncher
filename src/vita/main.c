@@ -123,11 +123,23 @@ static VpStateScreen state_screen;
 static VpItem state_item;
 static VpStateOperation state_requested;
 static unsigned long state_generation;
+#define VP_STATE_RETRY_LIMIT 5U
+#define VP_STATE_RETRY_DELAY_US 2000000ULL
+/* Admission only: never replay a transfer whose remote outcome may be unknown. */
+static struct {
+    bool active;
+    unsigned int remaining;
+    unsigned long long next_at;
+    unsigned long generation, revision;
+    VpSyncKind kind;
+    char item_id[VP_TEXT];
+} state_retry;
 static char retroarch_root[VP_STATE_PATH]="ux0:data/retroarch";
 static bool state_textures_dirty;
 static vita2d_texture *state_textures[VP_STATE_SLOTS+1];
 static bool state_job_start(VpStateOperation operation);
 static void state_job_publish(bool succeeded, unsigned long revision);
+static bool start_next_download(void);
 
 static bool item_has_savestates(const VpItem *item) {
     return item && item->source==VP_SOURCE_ROMM && item->kind==VP_KIND_ROM && item->installed;
@@ -1170,15 +1182,67 @@ static bool start_pending_romm_pairing(void) {
 }
 
 static bool state_job_start(VpStateOperation operation) {
+    bool busy;
+    state_retry.active=false;
     state_requested=operation;
     state_screen.error[0]=0;
     if (!background_job_start(VP_JOB_SAVESTATES,&state_item,NULL,NULL)) {
+        pthread_mutex_lock(&background_job.mutex);
+        busy=background_job.active;
+        pthread_mutex_unlock(&background_job.mutex);
+        if (busy && operation==VP_STATE_OP_LIST) {
+            state_retry.active=true;
+            state_retry.remaining=VP_STATE_RETRY_LIMIT;
+            state_retry.next_at=sceKernelGetProcessTimeWide()+VP_STATE_RETRY_DELAY_US;
+            state_retry.generation=state_screen.generation;
+            state_retry.revision=romm_connection.revision;
+            state_retry.kind=state_screen.kind;
+            (void)snprintf(state_retry.item_id,sizeof(state_retry.item_id),"%s",state_item.id);
+            state_screen.ready=false;
+        }
         (void)snprintf(state_screen.error,sizeof(state_screen.error),"%s",
+            !busy?vp_tr("No se pudo iniciar la sincronización. Triángulo para reintentar."):
+            state_retry.active?vp_tr("Hay otra tarea en curso. Reintentando automáticamente..."):
             vp_tr("Hay otra tarea en curso. Triángulo para reintentar."));
         return false;
     }
     state_screen.busy=true;
     return true;
+}
+
+static void state_job_retry_poll(void) {
+    const VpItem *current;
+    unsigned int remaining;
+    if (!state_retry.active) return;
+    current=app.selected_item<app.catalog.count?&app.catalog.items[app.selected_item]:NULL;
+    if (library_modal!=VP_LIBRARY_MODAL_SAVESTATES || state_screen.kind!=state_retry.kind ||
+        state_screen.generation!=state_retry.generation) {
+        state_retry.active=false;
+        (void)start_next_download();
+        return;
+    }
+    if (!current || strcmp(current->id,state_retry.item_id) ||
+        romm_connection.revision!=state_retry.revision) {
+        state_retry.active=false;
+        (void)snprintf(state_screen.error,sizeof(state_screen.error),"%s",
+            vp_tr("El juego o servidor cambió. Vuelve a abrir esta pantalla."));
+        (void)start_next_download();
+        return;
+    }
+    if (sceKernelGetProcessTimeWide()<state_retry.next_at) return;
+    remaining=state_retry.remaining-1;
+    if (state_job_start(VP_STATE_OP_LIST)) return;
+    if (!state_retry.active) {
+        (void)start_next_download();
+        return;
+    }
+    state_retry.remaining=remaining;
+    if (!remaining) {
+        state_retry.active=false;
+        (void)snprintf(state_screen.error,sizeof(state_screen.error),"%s",
+            vp_tr("Hay otra tarea en curso. Triángulo para reintentar."));
+        (void)start_next_download();
+    }
 }
 
 static void state_job_publish(bool succeeded,unsigned long revision) {
@@ -1327,6 +1391,8 @@ static bool start_next_download(void) {
     VpDownloadEntry *entry;
     if (romm_pairing.active) return start_pending_romm_pairing();
     if (pending_user_job.active) return false;
+    /* Completion chaining must not steal the slot from a waiting state list. */
+    if (state_retry.active) return false;
     if (romm_check_pending && background_job_start(VP_JOB_VALIDATE_ROMM, NULL, NULL, NULL))
         return true;
     pthread_mutex_lock(&background_job.mutex);
@@ -1424,6 +1490,7 @@ static void background_job_poll(VpApp *app) {
 
     if (kind==VP_JOB_SAVESTATES) {
         state_job_publish(succeeded,romm_revision);
+        (void)start_next_download();
         return;
     }
     if (background_job.sync.operation != VP_SYNC_CATALOG) sync_result_publish(&background_job);
@@ -3546,6 +3613,7 @@ int main(void) {
                 }
             }
         }
+        state_job_retry_poll();
         sceCtrlPeekBufferPositive(0, &pad, 1);
         pressed = pad.buttons & ~previous;
         previous = pad.buttons;
