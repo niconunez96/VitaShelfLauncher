@@ -3553,9 +3553,11 @@ int main(void) {
     (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
     (void)sceIoMkdir("ux0:data/vitashelflauncher/cache", 0777);
     (void)sceIoMkdir("ux0:data/vitashelflauncher/cache/covers", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher/cache/rommstate", 0777);
     (void)sceIoMkdir("ux0:data/vitashelflauncher/downloads", 0777);
     (void)sceIoMkdir("ux0:pspemu", 0777);
     (void)sceIoMkdir(VP_PSP_ISO_ROOT, 0777);
+    vp_state_preview_cache_cleanup();
     load_providers(&app);
     {
         char previous_install_id[VP_TEXT];

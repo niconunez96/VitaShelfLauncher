@@ -59,5 +59,7 @@ bool vp_state_task_run(VpStateTask *task, const VpRommConfig *config, const VpIt
 /* UI-thread commit after identity validation. No transfer or decoding here. */
 bool vp_state_task_commit(VpStateTask *task);
 void vp_state_task_discard(VpStateTask *task);
+/* Removes orphaned remote-preview snapshots left by crashes/forced exits. */
+void vp_state_preview_cache_cleanup(void);
 
 #endif
