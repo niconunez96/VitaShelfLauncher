@@ -834,13 +834,131 @@ static bool fetch_romm_catalog(const char *url, const char *token, char *respons
     return status >= 200 && status < 300 && response[0] != '\0';
 }
 
+typedef struct {
+    VpCacheImage images[6];
+    char destinations[6][VP_PATH], partials[6][VP_PATH+8];
+    char previous_urls[6][VP_URL], previous_ids[6][sizeof(((VpItem *)0)->remote_id)];
+    size_t count;
+} VpArtworkBatch;
+
+static bool artwork_batch_add(VpArtworkBatch *batch, const VpItem *item, bool background) {
+    size_t n=batch->count;
+    if (n>=6) return false;
+    if (background) artwork_path_for(item->id,batch->destinations[n],VP_PATH);
+    else cover_path_for(item->id,batch->destinations[n],VP_PATH);
+    if (snprintf(batch->partials[n],sizeof(batch->partials[n]),"%s.tmp",batch->destinations[n])>=
+        (int)sizeof(batch->partials[n])) return false;
+    batch->images[n]=(VpCacheImage){item,batch->partials[n],background,false};
+    batch->count++;
+    return true;
+}
+
+static bool artwork_batch_flush(VpArtworkBatch *batch, VpBackgroundJob *job,
+                                 const VpRommConfig *config, VpImageBatchBackend backend,
+                                 bool steamgrid) {
+    bool all=true;
+    if (!batch->count) return true;
+    (void)vp_cache_images(batch->images,batch->count,config,backend);
+    for (size_t i=0;i<batch->count;) {
+        const VpItem *item=batch->images[i].item;
+        size_t first=i; bool ready=true, cover_ready=false;
+        do {
+            bool published=batch->images[i].ready;
+            if (published) {
+                (void)sceIoRemove(batch->destinations[i]);
+                published=sceIoRename(batch->partials[i],batch->destinations[i])>=0;
+            }
+            if (!published) (void)sceIoRemove(batch->partials[i]);
+            if (!batch->images[i].background) cover_ready=published;
+            ready=ready && published;
+            i++;
+        } while (i<batch->count && batch->images[i].item==item);
+        if (steamgrid) {
+            if (ready) ready=vp_local_artwork_save(item,VP_ARTWORK_CACHE);
+            if (!ready) {
+                VpItem *failed=&job->catalog.items[(size_t)(item-job->catalog.items)];
+                (void)snprintf(failed->cover_url,sizeof(failed->cover_url),"%s",batch->previous_urls[first]);
+                (void)snprintf(failed->remote_id,sizeof(failed->remote_id),"%s",batch->previous_ids[first]);
+                cover_ready=false;
+            }
+        }
+        if (cover_ready) {
+            pthread_mutex_lock(&job->mutex); job->covers_completed++; pthread_mutex_unlock(&job->mutex);
+        }
+        sync_item_finished(job,ready,false,!ready);
+        all=all && ready;
+    }
+    batch->count=0;
+    return all;
+}
+
+static bool artwork_cancelled(void *context) {
+    VpBackgroundJob *job=context;
+    bool cancelled;
+    pthread_mutex_lock(&job->mutex); cancelled=job->cancel_requested; pthread_mutex_unlock(&job->mutex);
+    return cancelled;
+}
+
+static bool sync_artwork_batches(VpBackgroundJob *job, const VpRommConfig *config, bool steamgrid) {
+    VpArtworkBatch *batch=calloc(1,sizeof(*batch));
+    VpVitaImageBatch transport={.config=config,.cancelled=artwork_cancelled,.cancel_context=job};
+    VpImageBatchBackend backend={vp_vita_transform_images,&transport};
+    VpRommProbeBackend lookup_backend={vp_vita_probe_service,(void *)config};
+    bool succeeded=true;
+    if (!batch) return false;
+    if (steamgrid) {
+        job->connection_state=vp_steamgrid_check(job->steamgrid_key,lookup_backend);
+        if (job->connection_state!=VP_CONNECTION_CONNECTED) { free(batch); return false; }
+    }
+    for (size_t i=0;i<job->catalog.count;i++) {
+        VpItem *item=&job->catalog.items[i];
+        if (artwork_cancelled(job)) { succeeded=false; break; }
+        if (steamgrid) {
+            char path[VP_PATH]; VpArtworkResult result;
+            if (item->source!=VP_SOURCE_LOCAL || strcmp(item->platform,"psvita")) continue;
+            cover_path_for(item->id,path,sizeof(path));
+            if (item->cover_url[0] && cached_cover_valid(path)) {
+                pthread_mutex_lock(&job->mutex); job->covers_completed++; pthread_mutex_unlock(&job->mutex);
+                sync_item_finished(job,true,false,false); continue;
+            }
+            (void)snprintf(batch->previous_urls[batch->count],VP_URL,"%s",item->cover_url);
+            (void)snprintf(batch->previous_ids[batch->count],sizeof(batch->previous_ids[0]),"%s",item->remote_id);
+            result=vp_steamgrid_cover(item,job->steamgrid_key,lookup_backend,&job->connection_state);
+            if (result==VP_ARTWORK_FAILED) {
+                (void)artwork_batch_flush(batch,job,config,backend,true);
+                sync_item_finished(job,false,false,true); succeeded=false; break;
+            }
+            if (result==VP_ARTWORK_NOT_FOUND) {
+                char legacy[VP_PATH],safe[VP_TEXT];
+                (void)vp_local_artwork_clear(item,VP_ARTWORK_CACHE);
+                (void)sceIoRemove(path); safe_id(item->id,safe,sizeof(safe));
+                (void)snprintf(legacy,sizeof(legacy),
+                    "ux0:data/vitashelflauncher/cache/covers/processed-%s.png",safe);
+                (void)sceIoRemove(legacy); job->covers_missing++;
+                sync_item_finished(job,false,true,false); continue;
+            }
+        } else if (item->source!=VP_SOURCE_ROMM || !item->cover_url[0]) continue;
+        size_t needed=!steamgrid && item->background_url[0]?2U:1U;
+        if (batch->count+needed>6 && !artwork_batch_flush(batch,job,config,backend,steamgrid)) succeeded=false;
+        if (!artwork_batch_add(batch,item,false) || (needed==2 && !artwork_batch_add(batch,item,true))) {
+            sync_item_finished(job,false,false,true); succeeded=false; break;
+        }
+        if (batch->count==6) {
+            bool ready=artwork_batch_flush(batch,job,config,backend,steamgrid);
+            if (!ready) { succeeded=false; if (steamgrid) break; }
+        }
+    }
+    if (!artwork_batch_flush(batch,job,config,backend,steamgrid)) succeeded=false;
+    free(batch);
+    return succeeded;
+}
+
 static void *background_job_run(void *context) {
     VpBackgroundJob *job = context;
     vp_vita_thread_set_priority(VP_VITA_THREAD_PRIORITY_BACKGROUND);
     VpJobKind kind;
     VpRommConfig config;
     VpHomebrewConfig homebrew;
-    const VpCatalog *catalog;
     VpItem item;
     char pair_code[VP_TEXT];
     char destination[VP_PATH];
@@ -855,9 +973,6 @@ static void *background_job_run(void *context) {
     kind = job->kind;
     config = job->romm;
     homebrew = job->homebrew;
-    /* The job owns this snapshot until the worker is joined. Keep the full
-     * catalog off the worker stack, including during cover synchronization. */
-    catalog = &job->catalog;
     item = job->item;
     (void)snprintf(destination, sizeof(destination), "%s", job->destination);
     (void)snprintf(partial, sizeof(partial), "%s", job->partial);
@@ -902,52 +1017,7 @@ static void *background_job_run(void *context) {
             succeeded = false;
         }
     } else if (kind == VP_JOB_SYNC_COVERS) {
-        VpCoverTransformBackend cover_backend = {vp_vita_transform_cover, &config};
-        VpCoverTransformBackend artwork_backend = {vp_vita_transform_background, &config};
-        size_t index;
-        succeeded = true;
-        for (index = 0; index < catalog->count; index++) {
-            const VpItem *cover = &catalog->items[index];
-            char destination[VP_PATH];
-            char partial[VP_PATH + 8];
-            bool transformed;
-            bool item_failed;
-            if (cover->source != VP_SOURCE_ROMM || cover->cover_url[0] == '\0') continue;
-            cover_path_for(cover->id, destination, sizeof(destination));
-            if (snprintf(partial, sizeof(partial), "%s.tmp", destination) >= (int)sizeof(partial)) {
-                sync_item_finished(job, false, false, true);
-                succeeded = false;
-                break;
-            }
-            transformed = vp_cache_cover(cover, &config, partial, cover_backend);
-            if (transformed) {
-                (void)sceIoRemove(destination);
-                transformed = sceIoRename(partial, destination) >= 0;
-                if (!transformed) (void)sceIoRemove(partial);
-            }
-            if (!transformed) succeeded = false;
-            item_failed = !transformed;
-            if (transformed) {
-                pthread_mutex_lock(&job->mutex);
-                job->covers_completed++;
-                pthread_mutex_unlock(&job->mutex);
-            }
-            if (cover->background_url[0]!='\0') {
-                VpItem artwork=*cover;
-                (void)snprintf(artwork.cover_url,sizeof(artwork.cover_url),"%s",cover->background_url);
-                artwork_path_for(cover->id,destination,sizeof(destination));
-                (void)snprintf(partial,sizeof(partial),"%s.tmp",destination);
-                if (vp_cache_cover(&artwork,&config,partial,artwork_backend)) {
-                    (void)sceIoRemove(destination);
-                    if (sceIoRename(partial,destination)<0) {
-                        (void)sceIoRemove(partial);
-                        item_failed = true;
-                    }
-                } else item_failed = true;
-            }
-            if (item_failed) succeeded = false;
-            sync_item_finished(job, !item_failed, false, item_failed);
-        }
+        succeeded=sync_artwork_batches(job,&config,false);
     } else if (kind == VP_JOB_SCAN_LOCAL) {
         succeeded=vp_local_scan(&job->catalog,"ux0:app","ur0:appmeta",&job->omitted);
         if (succeeded) for (size_t i=0;i<job->catalog.count;i++)
@@ -969,61 +1039,7 @@ static void *background_job_run(void *context) {
         }
         succeeded=job->connection_state==VP_CONNECTION_CONNECTED;
     } else if (kind == VP_JOB_SYNC_STEAMGRID) {
-        VpRommProbeBackend backend={vp_vita_probe_service,&config};
-        VpCoverTransformBackend transform={vp_vita_transform_cover,&config};
-        succeeded=true;
-        job->connection_state=vp_steamgrid_check(job->steamgrid_key,backend);
-        if (job->connection_state!=VP_CONNECTION_CONNECTED) { succeeded=false; goto finish; }
-        for (size_t i=0;i<job->catalog.count;i++) {
-            VpItem *cover=&job->catalog.items[i];
-            char path[VP_PATH], temp[VP_PATH+8];
-            VpArtworkResult result;
-            if (cover->source!=VP_SOURCE_LOCAL || strcmp(cover->platform,"psvita")) continue;
-            cover_path_for(cover->id,path,sizeof(path));
-            if (cover->cover_url[0] && cached_cover_valid(path)) {
-                pthread_mutex_lock(&job->mutex);
-                job->covers_completed++;
-                pthread_mutex_unlock(&job->mutex);
-                sync_item_finished(job, true, false, false);
-                continue;
-            }
-            result=vp_steamgrid_cover(cover,job->steamgrid_key,backend,&job->connection_state);
-            if (result==VP_ARTWORK_FAILED) {
-                sync_item_finished(job, false, false, true);
-                succeeded=false;
-                break;
-            }
-            if (result==VP_ARTWORK_NOT_FOUND) {
-                char legacy[VP_PATH], safe[VP_TEXT];
-                /* A definitive no-match must not keep a stale SteamGrid cover:
-                 * fall back to the installed icon on the next cover pass. */
-                (void)vp_local_artwork_clear(cover,VP_ARTWORK_CACHE);
-                (void)sceIoRemove(path);
-                safe_id(cover->id,safe,sizeof(safe));
-                (void)snprintf(legacy,sizeof(legacy),
-                    "ux0:data/vitashelflauncher/cache/covers/processed-%s.png",safe);
-                (void)sceIoRemove(legacy);
-                job->covers_missing++;
-                sync_item_finished(job, false, true, false);
-                continue;
-            }
-            bool ready = false;
-            (void)snprintf(temp,sizeof(temp),"%s.tmp",path);
-            if (vp_cache_cover(cover,&config,temp,transform)) {
-                (void)sceIoRemove(path);
-                if (sceIoRename(temp,path)>=0) {
-                    ready = vp_local_artwork_save(cover,VP_ARTWORK_CACHE);
-                    if (!ready) succeeded=false;
-                    else {
-                        pthread_mutex_lock(&job->mutex);
-                        job->covers_completed++;
-                        pthread_mutex_unlock(&job->mutex);
-                    }
-                } else { (void)sceIoRemove(temp); succeeded=false; }
-            } else succeeded=false;
-            sync_item_finished(job, ready, false, !ready);
-            if (!ready) break;
-        }
+        succeeded=sync_artwork_batches(job,&config,true);
     } else if (kind==VP_JOB_SAVESTATES) {
         succeeded=vp_state_task_run(&job->states,&config,&item);
         if (!succeeded) vp_vita_set_error(job->states.error);

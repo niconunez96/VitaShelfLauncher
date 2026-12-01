@@ -115,6 +115,16 @@ func (limiter *requestLimiter) allow(key string, perMinute, burst int) (bool, ti
 	defer limiter.mu.Unlock()
 	limiter.cleanupLocked(now)
 
+	bucket := limiter.bucketLocked(key, perMinute, burst, now)
+	if bucket.tokens >= 1 {
+		bucket.tokens--
+		return true, 0
+	}
+	retryAfter := (1 - bucket.tokens) * 60 / float64(perMinute)
+	return false, time.Duration(math.Ceil(retryAfter) * float64(time.Second))
+}
+
+func (limiter *requestLimiter) bucketLocked(key string, perMinute, burst int, now time.Time) *rateBucket {
 	bucket, present := limiter.buckets[key]
 	if !present {
 		bucket = &rateBucket{tokens: float64(burst), refreshedAt: now}
@@ -124,12 +134,27 @@ func (limiter *requestLimiter) allow(key string, perMinute, burst int) (bool, ti
 		bucket.refreshedAt = now
 	}
 	bucket.seenAt = now
-	if bucket.tokens >= 1 {
-		bucket.tokens--
-		return true, 0
+	return bucket
+}
+
+// Reserve both image buckets together; rejected batches consume no image tokens.
+func (limiter *requestLimiter) allowBatch(installationID, ip string, count int) (bool, time.Duration) {
+	limiter.mu.Lock()
+	defer limiter.mu.Unlock()
+	now := limiter.now()
+	limiter.cleanupLocked(now)
+	installation := limiter.bucketLocked("image-installation:"+installationID,
+		limiter.limits.ImagePerInstallationPerMinute, limiter.limits.ImagePerInstallationBurst, now)
+	address := limiter.bucketLocked("image-ip:"+ip,
+		limiter.limits.ImagePerIPPerMinute, limiter.limits.ImagePerIPBurst, now)
+	retry := math.Max((float64(count)-installation.tokens)*60/float64(limiter.limits.ImagePerInstallationPerMinute),
+		(float64(count)-address.tokens)*60/float64(limiter.limits.ImagePerIPPerMinute))
+	if retry > 0 {
+		return false, time.Duration(math.Ceil(retry)) * time.Second
 	}
-	retryAfter := (1 - bucket.tokens) * 60 / float64(perMinute)
-	return false, time.Duration(math.Ceil(retryAfter) * float64(time.Second))
+	installation.tokens -= float64(count)
+	address.tokens -= float64(count)
+	return true, 0
 }
 
 func (limiter *requestLimiter) allowAuth(ip string) (bool, time.Duration) {

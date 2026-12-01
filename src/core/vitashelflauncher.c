@@ -1958,6 +1958,26 @@ bool vp_cache_cover(const VpItem *item, const VpRommConfig *config, const char *
                            service_url, destination, backend.context);
 }
 
+bool vp_cache_images(VpCacheImage *images, size_t count, const VpRommConfig *config,
+                     VpImageBatchBackend backend) {
+    VpImageTransform requests[6];
+    char service_url[VP_URL];
+    bool ready=true;
+    if (!images || !count || count>6 || !backend.execute) return false;
+    for (size_t i=0;i<count;i++) images[i].ready=false;
+    if (!vp_image_proxy_url(config,service_url,sizeof(service_url))) return false;
+    for (size_t i=0;i<count;i++) {
+        const VpItem *item=images[i].item;
+        const char *url=item?(images[i].background?item->background_url:item->cover_url):NULL;
+        if (!url || !*url || !images[i].destination) return false;
+        requests[i]=(VpImageTransform){url,vp_romm_token_for_url(item,config,url),
+                                      images[i].destination,images[i].background,false};
+    }
+    backend.execute(requests,count,service_url,backend.context);
+    for (size_t i=0;i<count;i++) { images[i].ready=requests[i].ready; ready=ready && requests[i].ready; }
+    return ready;
+}
+
 bool vp_homebrew_import(VpCatalog *catalog, const char *json) {
     return vp_import_items(catalog, json, VP_SOURCE_HOMEBREW, VP_KIND_APP, "PS Vita");
 }

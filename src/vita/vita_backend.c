@@ -1,4 +1,5 @@
 #include "vita_backend.h"
+#include "image_batch_transport.h"
 #include "image_service.h"
 #include "i18n.h"
 #include "tls_diagnostics.h"
@@ -1517,10 +1518,7 @@ bool vp_vita_transfer_with_progress(const char *url, const char *bearer_token,
     return installed;
 }
 
-typedef struct {
-    long status;
-    char retry_after[64];
-} TransformUploadResult;
+typedef VpBatchHttpResult TransformUploadResult;
 
 static void capture_transform_retry_after(const char *line, TransformUploadResult *result) {
     static const char prefix[] = "Retry-After:";
@@ -1545,6 +1543,14 @@ static size_t transform_header_write(char *data, size_t size, size_t count, void
         memcpy(line, data, bytes);
         line[bytes] = '\0';
         capture_transform_retry_after(line, result);
+        if (!strncasecmp(line,"Content-Type:",13)) {
+            const char *value=line+13;
+            while (*value==' ' || *value=='\t') value++;
+            size_t n=strcspn(value,"\r\n");
+            if (n<sizeof(result->content_type)) {
+                memcpy(result->content_type,value,n); result->content_type[n]=0;
+            }
+        }
     }
     return bytes;
 }
@@ -1552,21 +1558,24 @@ static size_t transform_header_write(char *data, size_t size, size_t count, void
 static bool post_transform(const char *url, const SceIoStat *source_stat,
                            const char *authorization, const char *destination,
                            bool no_redirect, const VpRommConfig *config,
-                           TransformUploadResult *result) {
+                           TransformUploadResult *result, const char *source_path,
+                           const char *content_type, size_t output_limit) {
     CURL *curl = NULL;
     struct curl_slist *headers = NULL;
     DownloadFile upload = {-1};
-    DownloadFile output = {-1};
+    LimitedDownloadFile output = {-1,0,output_limit,false};
+    char content_header[160];
     CURLcode code = CURLE_OK;
     double total_s = 0.0, connect_s = 0.0, appconnect_s = 0.0;
     bool uploaded = false;
     memset(result, 0, sizeof(*result));
-    upload.fd = sceIoOpen(VP_COVER_SOURCE_PATH, SCE_O_RDONLY, 0);
+    upload.fd = sceIoOpen(source_path, SCE_O_RDONLY, 0);
     output.fd = sceIoOpen(destination, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (upload.fd < 0 || output.fd < 0) goto finish;
     curl = vp_vita_easy_init_shared();
     if (curl == NULL) goto finish;
-    headers = curl_slist_append(headers, "Content-Type: application/octet-stream");
+    if (snprintf(content_header,sizeof(content_header),"Content-Type: %s",content_type)>=(int)sizeof(content_header)) goto finish;
+    headers = curl_slist_append(headers, content_header);
     if (headers == NULL) goto finish;
     if (authorization != NULL && authorization[0] != '\0') {
         struct curl_slist *next = curl_slist_append(headers, authorization);
@@ -1579,7 +1588,7 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     curl_easy_setopt(curl, CURLOPT_READFUNCTION, file_read);
     curl_easy_setopt(curl, CURLOPT_READDATA, &upload);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)source_stat->st_size);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, file_write);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, limited_file_write);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &output);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, transform_header_write);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, result);
@@ -1610,28 +1619,22 @@ finish:
     return uploaded;
 }
 
-static bool transform_image(const char *source_url, const char *bearer_token,
-                            const char *service_url, const char *destination, bool background,
-                            const VpRommConfig *config) {
+static bool stage_image(const char *source_url, const char *bearer_token,
+                         const char *destination, const VpRommConfig *config) {
     CURL *curl = NULL;
     struct curl_slist *headers = NULL;
     LimitedDownloadFile source = {-1, 0, VP_COVER_SOURCE_LIMIT, false};
-    SceIoStat source_stat;
     double total_s = 0.0, connect_s = 0.0, appconnect_s = 0.0;
     CURLcode result;
     long status = 0;
     bool downloaded = false;
-    bool official_auth = false;
     char authorization[VP_TEXT + 32];
-    char session_token[VP_IMAGE_SESSION_TOKEN_MAX];
-    char endpoint[VP_URL + 64];
-    const char *separator;
-    int attempt;
-    if (source_url == NULL || service_url == NULL || destination == NULL ||
+    if (source_url == NULL || destination == NULL ||
         !valid_bearer_token(bearer_token) ||
-        !vp_url_escape(source_url, transfer_url, sizeof(transfer_url))) return false;
+        !vp_url_escape(source_url, transfer_url, sizeof(transfer_url)) ||
+        !make_parent_dirs(destination)) return false;
 
-    source.fd = sceIoOpen(VP_COVER_SOURCE_PATH, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+    source.fd = sceIoOpen(destination, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (source.fd < 0) return false;
     curl = vp_vita_easy_init_shared();
     if (curl == NULL) goto finish;
@@ -1673,6 +1676,26 @@ static bool transform_image(const char *source_url, const char *bearer_token,
         goto finish;
     }
 
+finish:
+    if (headers != NULL) curl_slist_free_all(headers);
+    if (curl != NULL) curl_easy_cleanup(curl);
+    if (source.fd >= 0) sceIoClose(source.fd);
+    if (!downloaded) (void)sceIoRemove(destination);
+    return downloaded;
+}
+
+static bool transform_image(const char *source_url, const char *bearer_token,
+                            const char *service_url, const char *destination, bool background,
+                            const VpRommConfig *config) {
+    SceIoStat source_stat;
+    char authorization[VP_TEXT+32], session_token[VP_IMAGE_SESSION_TOKEN_MAX];
+    char endpoint[VP_URL+64];
+    const char *separator;
+    bool downloaded=false, official_auth=false;
+    int attempt;
+    if (!service_url || !destination ||
+        !stage_image(source_url,bearer_token,VP_COVER_SOURCE_PATH,config)) return false;
+
     separator = strchr(service_url, '?') != NULL ? "&" : "?";
     if (snprintf(endpoint, sizeof(endpoint), "%s%swidth=%u&height=%u&mode=%s", service_url, separator,
                   background?480U:256U,background?272U:320U,background?"cover":"contain") >=
@@ -1697,7 +1720,8 @@ static bool transform_image(const char *source_url, const char *bearer_token,
     for (attempt = 0; attempt < 2; attempt++) {
         TransformUploadResult upload_result;
         downloaded = post_transform(transform_url, &source_stat, authorization,
-                                    destination, official_auth, config, &upload_result);
+                                    destination, official_auth, config, &upload_result,
+                                    VP_COVER_SOURCE_PATH,"application/octet-stream",VP_IMAGE_BATCH_OUTPUT_MAX);
         if (downloaded || !official_auth || attempt != 0) break;
         if (upload_result.status == 401) {
             vp_image_session_invalidate();
@@ -1711,12 +1735,63 @@ static bool transform_image(const char *source_url, const char *bearer_token,
     }
 
 finish:
-    if (headers != NULL) curl_slist_free_all(headers);
-    if (curl != NULL) curl_easy_cleanup(curl);
-    if (source.fd >= 0) sceIoClose(source.fd);
     (void)sceIoRemove(VP_COVER_SOURCE_PATH);
     if (!downloaded) (void)sceIoRemove(destination);
     return downloaded;
+}
+
+static bool batch_stage(const VpImageTransform *image, const char *path, void *context) {
+    VpVitaImageBatch *batch=context;
+    return stage_image(image->source_url,image->bearer_token,path,batch->config);
+}
+
+static bool batch_post_file(const char *url, const char *token, const char *type,
+                            const char *upload, const char *output,
+                            VpBatchHttpResult *result, void *context) {
+    VpVitaImageBatch *batch=context;
+    char authorization[VP_TEXT+VP_IMAGE_SESSION_TOKEN_MAX+32], session[VP_IMAGE_SESSION_TOKEN_MAX];
+    SceIoStat stat;
+    bool official=vp_image_session_active(), refreshed=false, waited=false;
+    if (!valid_bearer_token(token) || sceIoGetstat(upload,&stat)<0 || stat.st_size<=0 ||
+        stat.st_size>(SceOff)(6U*VP_IMAGE_BATCH_SOURCE_MAX+65536U) ||
+        !vp_url_escape(url,transform_url,sizeof(transform_url))) return false;
+    for (unsigned attempt=0;attempt<3;attempt++) {
+        authorization[0]=0;
+        if (official) {
+            if (!vp_image_session_ensure(url) || !vp_image_session_token(session,sizeof(session))) return false;
+            (void)snprintf(authorization,sizeof(authorization),"Authorization: Bearer %s",session);
+        } else if (token && *token)
+            (void)snprintf(authorization,sizeof(authorization),"Authorization: Bearer %s",token);
+        bool ok=post_transform(transform_url,&stat,authorization,output,true,batch->config,result,
+                               upload,type,!strncmp(type,"multipart/",10)?VP_IMAGE_BATCH_RESPONSE_MAX:VP_IMAGE_BATCH_OUTPUT_MAX);
+        if (ok) return true;
+        if (!official) return result->status>0;
+        if (result->status==401 && !refreshed) { vp_image_session_invalidate(); refreshed=true; }
+        else if (result->status==429 && !waited) {
+            (void)vp_image_session_wait_retry_after(result->retry_after); waited=true;
+        } else return result->status>0;
+    }
+    return false;
+}
+
+static void batch_retry(unsigned status, const char *retry_after, void *context) {
+    (void)context;
+    if (!vp_image_session_active()) return;
+    if (status==401) vp_image_session_invalidate();
+    else if (status==429) (void)vp_image_session_wait_retry_after(retry_after);
+}
+
+static bool batch_cancelled(void *context) {
+    VpVitaImageBatch *batch=context;
+    return batch->cancelled && batch->cancelled(batch->cancel_context);
+}
+
+void vp_vita_transform_images(VpImageTransform *images, size_t count,
+                               const char *service_url, void *context) {
+    VpVitaImageBatch *batch=context;
+    VpImageBatchIO io={batch_stage,batch_post_file,batch_retry,batch,batch_cancelled};
+    if (!batch || !batch->config) return;
+    vp_image_batch_run(images,count,service_url,&batch->transport,&io);
 }
 
 

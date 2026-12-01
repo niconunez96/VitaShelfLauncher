@@ -1,11 +1,11 @@
 CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude
-CORE = src/core/vitashelflauncher.c src/core/vita_titles.c src/core/integrations.c src/core/library_preferences.c
+CORE = src/core/vitashelflauncher.c src/core/vita_titles.c src/core/integrations.c src/core/library_preferences.c src/core/image_batch.c
 TEST = build/test_core
 
-.PHONY: test test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
+.PHONY: test test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
 
-test: $(TEST) test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation test-savestates
+test: $(TEST) test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation test-savestates
 	$(TEST)
 
 .PHONY: test-savestates
@@ -60,6 +60,9 @@ build/test_integrations: src/core/integrations.c tests/test_integrations.c inclu
 	@mkdir -p build
 	$(CC) $(CFLAGS) src/core/integrations.c tests/test_integrations.c -o $@
 
+test-image-batch:
+	python3 tests/test_image_batch_transport.py
+
 test-image-service-auth: build/test_image_service_auth
 	build/test_image_service_auth
 
@@ -83,6 +86,7 @@ test-ui: build/test_presentation build/test_catalog_cache
 	python3 tests/test_ui_assets.py
 
 test-vita-lifecycle:
+	python3 tests/test_image_batch_transport.py
 	python3 tests/test_vita_inet_pton.py
 	python3 tests/test_image_service_logging.py
 	python3 tests/test_http_connection_share.py

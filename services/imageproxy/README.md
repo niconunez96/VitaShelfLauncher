@@ -53,16 +53,82 @@ Session tokens are indexed in memory by SHA-256 digest and are never written to 
 ## Quotas and hardening (public mode only)
 
 - `/v1/challenge` and `/v1/session` share a bucket: 5 requests per minute per IP, burst 3.
-- `/image`: 60 requests per minute per installation, burst 10.
-- `/image`: 300 requests per minute per IP, burst 50.
-- At most 2 concurrent `/image` requests per installation and 4 globally.
-- Rejections return `429` with a positive integer `Retry-After` in seconds and happen before
-  the image body is read or decoded. Per-IP buckets use the socket peer address; Traefik adds
+- Image transforms: 60 images per minute per installation, burst 10.
+- Image transforms: 300 images per minute per IP, burst 50.
+- At most 2 concurrent image requests per installation and 4 globally, shared by
+  `/image` and `/v1/images/batch`; each batch occupies one request slot.
+- Rejections return `429` with a positive integer `Retry-After` in seconds. Raw `/image`
+  quota rejection and all request-slot rejections happen before reading the body.
+  Batch image quotas are reserved atomically **after staging**, because the envelope
+  determines the image count. Rejected batches consume no image tokens; retries are
+  not charged again. Accepted batches charge every submitted image, including failures.
+  Per-IP buckets use the socket peer address; Traefik adds
   an edge-level IP rate limit in the provided compose file.
 - In-memory buckets, challenges and sessions are bounded and expired entries are cleaned up.
 
-The HTTP server uses a 5 second header read timeout, 10 second read timeout, 60 second write
-timeout, 30 second idle timeout, and a 1 MiB maximum header size.
+The HTTP server retains its 5 second header read timeout, 10 second read timeout,
+60 second write timeout, 30 second idle timeout, and 1 MiB maximum header size.
+Only admitted batch requests extend their connection's body read deadline to 120
+seconds and write deadline to 180 seconds using Go's response controller. These
+finite budgets accommodate uploads of up to 48 MiB plus framing and leave time
+for transformation and response delivery. Middleware must forward response-controller
+deadline methods (directly or through `Unwrap`) to support the extended budgets;
+otherwise the shorter server defaults still bound the connection. Raw `/image`,
+authentication, and TLS deployment requirements are unchanged.
+
+## Batch images
+
+`POST /v1/images/batch` accepts 1–6 binary images and returns one result for every
+input, in input order. It is available in both modes; public mode requires the
+same `Authorization: Bearer <token>` as `/image`, checked before reading the body.
+No source URL, manifest, extra quota-count header, or base64 encoding is used.
+
+Send `Content-Type: multipart/form-data; boundary=<boundary>` with these headers
+on each part:
+
+```text
+Content-Disposition: form-data; name="0"; filename="image"
+Content-Type: application/octet-stream
+X-Image-Width: 256
+X-Image-Height: 320
+X-Image-Mode: contain
+
+<source image bytes>
+```
+
+Names are unique single decimal digits `0`–`5`; they need not be contiguous.
+Width and height are unsigned decimal values from 1 to 1024, subject to the same
+output pixel limit as `/image`. Mode is required (`contain` or `cover`). Optional
+`X-Image-Trim: alpha` has the same behavior as `trim=alpha` on `/image`.
+
+Valid envelopes return HTTP `200` with `Content-Type: multipart/mixed; boundary=...`.
+Each result has `X-Image-ID`, numeric `X-Image-Status`, and an exact `Content-Length`:
+
+| Part status | Content-Type | Body |
+| --- | --- | --- |
+| `200` | `image/png` | PNG bytes (at most 4 MiB) |
+| `422` | `text/plain` | Bounded decode or source pixel-limit error |
+| `500` | `text/plain` | Bounded staging-read or encode error |
+
+Envelope errors return `400`; source byte, framing, or aggregate byte limits return
+`413`; missing/invalid authentication returns `401`; request or image quota rejection
+returns whole-response `429` with positive `Retry-After`. No images are decoded for
+an envelope or quota rejection. Only `404`, `405`, or `501` indicate an unsupported
+batch endpoint for older-service fallback; other errors must not trigger raw retries.
+
+Source parts are staged in private temporary files (8 MiB each), with an aggregate
+limit of `6 × 8 MiB + 64 KiB` and at most 64 KiB of multipart overhead. Files are
+removed on success, error, and cancellation. At most three workers process a batch;
+a shared gate allows at most three active decode/resize/encode transformations
+across batches and raw `/image`, including local mode. This gate is separate from
+public request admission. Source bytes are loaded only inside the gate; PNG buffers
+are individually capped at 4 MiB, and at most six results are retained. The envelope
+is written sequentially, not buffered as an additional whole response.
+
+Cancellation stops staging and gate waits and prevents starting new work or
+writing a response. Go image decoding already in progress cannot be forcibly
+interrupted; cleanup waits for those workers to finish. Clients should bound the
+whole response to 25 MiB and flush partial batches rather than waiting for six items.
 
 ## Run
 

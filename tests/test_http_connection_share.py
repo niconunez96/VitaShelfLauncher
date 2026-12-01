@@ -103,11 +103,14 @@ class HttpConnectionShareTest(unittest.TestCase):
 
     def test_image_transform_uses_shared_handles(self):
         backend = (ROOT / "src/vita/vita_backend.c").read_text()
-        for signature in ("static bool post_transform(", "static bool transform_image("):
+        for signature in ("static bool post_transform(", "static bool stage_image("):
             function = body(backend, signature)
             self.assertIn("vp_vita_easy_init_shared()", function, signature)
             self.assertNotIn("curl_easy_init()", function, signature)
             self.assertIn("log_http_perf(", function, signature)
+        self.assertIn("stage_image(", body(backend, "static bool transform_image("))
+        self.assertIn("stage_image(", body(backend, "static bool batch_stage("))
+        self.assertIn("post_transform(", body(backend, "static bool batch_post_file("))
 
     def _compile_and_run(self, code):
         with tempfile.TemporaryDirectory(prefix="vitashelf-share-test-") as directory:
