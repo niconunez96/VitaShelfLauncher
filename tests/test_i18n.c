@@ -62,6 +62,8 @@ int main(void) {
     assert(!strcmp(vp_tr("Biblioteca"), "Library"));
     assert(!strcmp(vp_tr("Ajustes"), "Settings"));
     assert(!strcmp(vp_tr("Descarga finalizada: %.120s"), "Download finished: %.120s"));
+    assert(!strcmp(vp_tr("Núcleo distinto: puede que no cargue. ¿Descargar de todos modos?"),
+                   "Different core: it may not load. Download anyway?"));
     assert(!strcmp(vp_tr("untranslated literal"), "untranslated literal"));
     assert(vp_tr_lookup("Biblioteca") && !vp_tr_lookup("untranslated literal"));
 

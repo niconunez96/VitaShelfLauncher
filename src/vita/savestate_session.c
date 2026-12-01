@@ -15,8 +15,9 @@ bool vp_state_screen_can_pull(const VpStateScreen *s) {
     if (s->busy || s->row<1 || s->row>vp_state_screen_local_count(s) ||
         s->remote_selected>=s->remote.count) return false;
     remote=&s->remote.states[s->remote_selected];
-    return !remote->missing && (s->kind==VP_SYNC_SAVES?vp_saves_supported_name(remote->name):
-        (!remote->emulator[0] || vp_states_core_matches(remote->emulator,s->paths.core_id)));
+    if (remote->missing) return false;
+    /* A state from another core stays selectable: the UI asks before downloading it. */
+    return s->kind!=VP_SYNC_SAVES || vp_saves_supported_name(remote->name);
 }
 
 VpStateOperation vp_state_screen_input(VpStateScreen *s,VpStateInput input) {

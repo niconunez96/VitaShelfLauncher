@@ -26,7 +26,8 @@ int main(void) {
     screen.remote.count=2;
     strcpy(screen.remote.states[0].emulator,"snes9x");
     strcpy(screen.remote.states[1].emulator,"gpsp");
-    assert(!vp_state_screen_can_pull(&screen));
+    /* A different core now opens an explicit confirmation instead of ignoring Square. */
+    assert(vp_state_screen_can_pull(&screen));
     screen.remote_selected=1;
     assert(vp_state_screen_can_pull(&screen));
     vp_state_screen_input(&screen,VP_STATE_INPUT_PULL);

@@ -196,6 +196,7 @@ static const VpTranslation translations[] = {
     {"Reemplazará esta ranura local. El estado de RomM no cambiará.", "This replaces the local slot. The RomM state stays unchanged."},
     {"Se creará una nueva copia en RomM. Las copias anteriores no cambiarán.", "A new copy will be created in RomM. Existing copies stay unchanged."},
     {"Núcleo desconocido: compatibilidad no verificada.", "Unknown core: compatibility has not been verified."},
+    {"Núcleo distinto: puede que no cargue. ¿Descargar de todos modos?", "Different core: it may not load. Download anyway?"},
     {"Confirmar", "Confirm"},
     {"Cancelar", "Cancel"},
     {"Hay otra tarea en curso. Triángulo para reintentar.", "Another task is running. Triangle retries."},

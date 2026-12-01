@@ -72,13 +72,10 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
     }
     if (t->slot>=(t->kind==VP_SYNC_SAVES?1:VP_STATE_SLOTS)) return failure(t,"Invalid savestate slot");
     if (t->operation==VP_STATE_OP_PULL) {
-        if (t->selected.missing) return failure(t,t->kind==VP_SYNC_SAVES?
-            "Remote save or state is missing":"Savestate core does not match this game");
+        if (t->selected.missing) return failure(t,"Remote save or state is missing");
         if (t->kind==VP_SYNC_SAVES && !vp_saves_supported_name(t->selected.name))
             return failure(t,"Only raw .srm or .sav files can be pulled as in-game saves");
-        if (t->kind==VP_SYNC_STATES && (t->selected.emulator[0] &&
-            !vp_states_core_matches(t->selected.emulator,t->paths.core_id)))
-            return failure(t,"Savestate core does not match this game");
+        /* Core compatibility was already acknowledged in the confirmation dialog. */
         if (!vp_sync_content_url(t->kind,config->base_url,t->selected.id,url,sizeof(url)) ||
             snprintf(stage,sizeof(stage),"%s.vp-%llu.part",t->paths.slot[t->slot],t->nonce)>=(int)sizeof(stage) ||
             !vp_state_prepare_parent(stage)) return failure(t,"Cannot create savestate staging directory");

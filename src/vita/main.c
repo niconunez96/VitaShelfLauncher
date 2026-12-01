@@ -1206,13 +1206,19 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
         if (succeeded) {
             state_screen.remote=task->remote;
             state_screen.remote_selected=0;
+            bool matched=false;
             for (size_t i=0;i<task->remote.count;i++)
                 if (!task->remote.states[i].missing && (task->kind==VP_SYNC_SAVES?
                     vp_saves_supported_name(task->remote.states[i].name):vp_states_core_matches(
                     task->remote.states[i].emulator,task->paths.core_id))) {
                     state_screen.remote_selected=i;
+                    matched=true;
                     break;
                 }
+            /* Prefer a compatible state, but still show an available one from another core. */
+            if (task->kind==VP_SYNC_STATES && !matched)
+                for (size_t i=0;i<task->remote.count;i++)
+                    if (!task->remote.states[i].missing) { state_screen.remote_selected=i; break; }
         }
     } else if (task->operation==VP_STATE_OP_PULL && succeeded) {
         /* A stale task never gets to promote bytes over the user's local slot. */

@@ -898,6 +898,10 @@ static void render_savestate_modal(const VpUiFrame *f) {
             "Se creará una nueva copia en RomM. Las copias anteriores no cambiarán."));
         if (saves) text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
             vp_tr("Usa el mismo juego y un formato SRAM compatible."));
+        else if (pull && s->remote.states[s->remote_selected].emulator[0] &&
+            !vp_states_core_matches(s->remote.states[s->remote_selected].emulator,s->paths.core_id))
+            text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
+                vp_tr("Núcleo distinto: puede que no cargue. ¿Descargar de todos modos?"));
         else if (pull && !s->remote.states[s->remote_selected].emulator[0])
             text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),vp_tr("Núcleo desconocido: compatibilidad no verificada."));
         for (int accept=0;accept<2;accept++) {

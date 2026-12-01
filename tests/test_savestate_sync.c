@@ -78,11 +78,13 @@ int main(void) {
     assert(task->local[0].exists); vp_state_task_discard(task);
     transfer_ok=false;
     assert(!vp_state_task_run(task,&config,&item)); expect(task->paths.slot[0],"remote bytes");
-    strcpy(task->selected.emulator,"snes9x");
-    assert(!vp_state_task_run(task,&config,&item)); assert(downloads==3);
+    /* The UI has already confirmed the mismatch; the worker must honor that choice. */
+    transfer_ok=true; strcpy(task->selected.emulator,"snes9x");
+    assert(vp_state_task_run(task,&config,&item)); assert(downloads==4);
+    vp_state_task_discard(task); expect(task->paths.slot[0],"remote bytes");
     strcpy(config.base_url,"https://fixture.invalid/team/states/romm");
     strcpy(task->selected.emulator,"gpsp"); strcpy(task->selected.screenshot_id,"5");
-    transfer_ok=true; task->nonce=12346;
+    task->nonce=12346;
     assert(vp_state_task_run(task,&config,&item)); assert(preview_requests==1);
     vp_state_task_discard(task); expect(task->paths.slot[0],"remote bytes");
     strcpy(config.base_url,"https://fixture.invalid/romm");
@@ -119,6 +121,6 @@ int main(void) {
     assert(!vp_state_task_run(task,&config,&item));
     assert(!remove(task->paths.slot[0])); assert(!rmdir("savefiles/gpSP")); assert(!rmdir("savefiles"));
     assert(!rmdir("states")); assert(!chdir("/")); assert(!rmdir(root));
-    puts("savestate worker staging, failure, core refusal and upload: PASS");
+    puts("savestate worker staging, failure, confirmed core override and upload: PASS");
     free(task); return 0;
 }
