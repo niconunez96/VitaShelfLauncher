@@ -946,6 +946,39 @@ static void test_romm_pair_code_exchange(void) {
     assert(pair_log.calls == 2);
 }
 
+static void fake_image_batch(VpImageTransform *images, size_t count, const char *service, void *context) {
+    unsigned *calls=context;
+    (*calls)++;
+    assert(count==6 && !strcmp(service,"https://proxy/prefix/image"));
+    for (size_t i=0;i<count;i++) {
+        assert(!strcmp(images[i].bearer_token?images[i].bearer_token:"",i==0 || i==5?"rmm_token":""));
+        assert(images[i].background==(i==5));
+        images[i].ready=i!=2;
+    }
+}
+
+static void test_cache_images_auth(void) {
+    VpItem items[6];
+    VpCacheImage images[6];
+    VpRommConfig config={0}; unsigned calls=0;
+    VpImageBatchBackend backend={fake_image_batch,&calls};
+    const char *urls[]={"https://romm/prefix/a","https://romm/prefix-other/a",
+        "https://romm.evil/prefix/a","https://cdn/a","https://romm/prefix/a","https://romm/prefix/a"};
+    memset(items,0,sizeof(items));
+    strcpy(config.base_url,"https://romm/prefix");strcpy(config.token,"rmm_token");
+    strcpy(config.image_proxy_url,"https://proxy/prefix/image");
+    for (size_t i=0;i<6;i++) {
+        items[i].source=i==4?VP_SOURCE_LOCAL:VP_SOURCE_ROMM;
+        strcpy(items[i].cover_url,urls[i]);strcpy(items[i].background_url,urls[i]);
+        images[i]=(VpCacheImage){&items[i],"cache.tmp",i==5,false};
+    }
+    assert(!vp_cache_images(images,6,&config,backend) && calls==1);
+    for (size_t i=0;i<6;i++) assert(images[i].ready==(i!=2));
+    assert(!vp_cache_images(images,0,&config,backend));
+    assert(!vp_cache_images(images,7,&config,backend));
+    assert(calls==1);
+}
+
 static void test_romm_sync(void) {
     VpCatalog catalog;
     FetchLog fetch_log;
@@ -1347,6 +1380,7 @@ int main(void) {
     test_romm_pair_code_exchange();
     test_romm_connection();
     test_romm_sync();
+    test_cache_images_auth();
     test_romm_game_artwork();
     test_libretro_thumbnail_safety();
     test_romm_pagination();

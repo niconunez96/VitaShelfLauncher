@@ -2,6 +2,16 @@
 #define VITASHELF_LAUNCHER_VITA_BACKEND_H
 
 #include "vitashelflauncher.h"
+#include "image_batch_transport.h"
+
+typedef struct {
+    const VpRommConfig *config;
+    VpImageBatchTransport transport;
+    bool (*cancelled)(void *context);
+    void *cancel_context;
+} VpVitaImageBatch;
+void vp_vita_transform_images(VpImageTransform *images, size_t count,
+                               const char *service_url, void *context);
 
 typedef bool (*VpTransferProgressFn)(unsigned long long downloaded, unsigned long long total,
                                      void *context);

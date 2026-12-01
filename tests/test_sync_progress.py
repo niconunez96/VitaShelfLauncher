@@ -13,6 +13,8 @@ class SyncProgressTests(unittest.TestCase):
         state = source[source.index("typedef enum {\n    VP_JOB_NONE"):
                        source.index("static VpDownloadQueue download_queue;")]
         worker = source[source.index("static void *background_job_run("):]
+        batching = source[source.index("typedef struct {\n    VpCacheImage images[6];"):
+                          source.index("static void *background_job_run(")]
         covers = worker[worker.index("    } else if (kind == VP_JOB_SYNC_COVERS) {"):
                         worker.index("    } else if (kind == VP_JOB_SCAN_LOCAL) {")]
         steamgrid = worker[worker.index("    } else if (kind == VP_JOB_SYNC_STEAMGRID) {"):
@@ -23,10 +25,12 @@ class SyncProgressTests(unittest.TestCase):
 #include "integrations.h"
 #include "i18n.h"
 #include "savestate_sync.h"
+#include "vita_backend.h"
 #include <pthread.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 static VpRommConnection romm_connection={.revision=1};
 static unsigned long integration_revision=1;
 static void safe_id(const char *id,char *dest,size_t n);
@@ -42,7 +46,7 @@ static VpUiSyncStatus status_snapshot(int integration) {
     snapshot.integration_revision = background_job.integration_revision;
     return sync_status_snapshot(&snapshot, integration);
 }
-static int requests, rename_result, removals, cleared;
+static int requests, rename_result, removals, cleared, batches, batch_sizes[8];
 static bool transform_ok=true, background_ok=true, save_ok=true, cached;
 static VpConnectionState connection=VP_CONNECTION_CONNECTED;
 static VpArtworkResult lookup=VP_ARTWORK_FOUND;
@@ -52,15 +56,19 @@ static void artwork_path_for(const char *id,char *out,size_t n) {cover_path_for(
 static bool cached_cover_valid(const char *path) {(void)path;return cached;}
 static int sceIoRemove(const char *path) {(void)path;removals++;return 0;}
 static int sceIoRename(const char *a,const char *b) {(void)a;(void)b;return rename_result;}
-static bool vp_vita_transform_cover(const char *a,const char *b,const char *c,const char *d,void *e) {
-    (void)a;(void)b;(void)c;(void)d;(void)e;return transform_ok;
+void vp_vita_transform_images(VpImageTransform *images,size_t count,const char *service,void *context) {
+    (void)images;(void)count;(void)service;(void)context;
 }
-#define vp_vita_transform_background vp_vita_transform_cover
-bool vp_cache_cover(const VpItem *item,const VpRommConfig *config,const char *path,VpCoverTransformBackend backend) {
-    (void)config;(void)path;(void)backend;
-    return !strcmp(item->cover_url,"background")?background_ok:transform_ok;
+bool vp_cache_images(VpCacheImage *images,size_t count,const VpRommConfig *config,VpImageBatchBackend backend) {
+    (void)config;(void)backend;bool ready=true;
+    assert(count>0 && count<=6);batch_sizes[batches++]=(int)count;
+    for(size_t i=0;i<count;i++) {
+        images[i].ready=images[i].background?background_ok:transform_ok;
+        ready=ready && images[i].ready;
+    }
+    return ready;
 }
-static long vp_vita_probe_service(const char *a,const char *b,char *c,size_t d,void *e) {
+long vp_vita_probe_service(const char *a,const char *b,char *c,size_t d,void *e) {
     (void)a;(void)b;(void)c;(void)d;(void)e;return 200;
 }
 VpConnectionState vp_steamgrid_check(const char *key,VpRommProbeBackend backend) {
@@ -73,16 +81,15 @@ static bool vp_local_artwork_save(const VpItem *item,const char *path) {(void)it
 static bool vp_local_artwork_clear(VpItem *item,const char *path) {
     (void)path;cleared++;item->remote_id[0]=0;item->cover_url[0]=0;return true;
 }
+/*BATCHING*/
 static void run(VpJobKind kind) {
     VpBackgroundJob *job=&background_job;
-    const VpCatalog *catalog=&job->catalog;
     VpRommConfig config={0};
     bool succeeded=false;
     if (false) {
 '''
         cases = r'''
     }
-finish:
     job->succeeded=succeeded;
     sync_result_publish(job);
     job->active=false;
@@ -90,7 +97,7 @@ finish:
 static void setup(VpSyncOperation operation) {
     VpBackgroundJob *job=&background_job;
     job->active=true; job->covers_completed=job->covers_missing=0;
-    removals=cleared=0;
+    removals=cleared=batches=0;
     job->romm_revision=romm_connection.revision;job->integration_revision=integration_revision;
     job->catalog.count=2;
     for (size_t i=0;i<2;i++) {
@@ -130,7 +137,7 @@ int main(void) {
     setup(VP_SYNC_STEAMGRID); transform_ok=false;
     run(VP_JOB_SYNC_STEAMGRID);
     status=status_snapshot( VP_INTEGRATION_STEAMGRID);
-    assert(status.state==VP_SYNC_FAILED && status.processed==1 && status.failed==1);
+    assert(status.state==VP_SYNC_FAILED && status.processed==2 && status.failed==2);
     setup(VP_SYNC_STEAMGRID); save_ok=false;
     run(VP_JOB_SYNC_STEAMGRID);
     assert(status_snapshot( VP_INTEGRATION_STEAMGRID).state==VP_SYNC_FAILED && background_job.covers_completed==0);
@@ -151,6 +158,17 @@ int main(void) {
     setup(VP_SYNC_METADATA);background_job.catalog.count=0;background_job.sync.total=0;
     run(VP_JOB_SYNC_COVERS);
     assert(status_snapshot( VP_INTEGRATION_ROMM).state==VP_SYNC_SUCCEEDED);
+
+    setup(VP_SYNC_METADATA);background_job.catalog.count=8;background_job.sync.total=8;
+    for (size_t i=2;i<8;i++) background_job.catalog.items[i]=background_job.catalog.items[1];
+    run(VP_JOB_SYNC_COVERS);
+    assert(batches==2 && batch_sizes[0]==6 && batch_sizes[1]==2);
+    assert(background_job.sync.processed==8 && background_job.sync.ready==8);
+    setup(VP_SYNC_METADATA);
+    strcpy(background_job.catalog.items[0].background_url,"background");
+    strcpy(background_job.catalog.items[1].background_url,"background");
+    run(VP_JOB_SYNC_COVERS);
+    assert(batches==1 && batch_sizes[0]==4 && background_job.sync.processed==2);
 
     setup(VP_SYNC_CATALOG);sync_progress(1,4,&background_job);
     assert(status_snapshot( VP_INTEGRATION_ROMM).processed==1);
@@ -173,7 +191,7 @@ int main(void) {
             binary = Path(temporary) / "sync"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                             "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/i18n.c", "-pthread", "-o", str(binary)],
-                           cwd=ROOT, input=prefix + state + backends + covers + steamgrid + cases,
+                           cwd=ROOT, input=prefix + state + backends.replace("/*BATCHING*/",batching) + covers + steamgrid + cases,
                            text=True, check=True)
             subprocess.run([str(binary)], check=True, timeout=5)
 

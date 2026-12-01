@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -50,6 +51,7 @@ type handler struct {
 	auth            *authService
 	limiter         *requestLimiter
 	cacheControl    string
+	transforms      chan struct{}
 }
 
 func main() {
@@ -107,6 +109,7 @@ func NewHandler(config Config) http.Handler {
 		maxOutputPixels: config.MaxOutputPixels,
 		logger:          config.Logger,
 		cacheControl:    "public, max-age=86400",
+		transforms:      make(chan struct{}, 3),
 	}
 	if config.Key != "" && config.KeyID != "" {
 		service.auth = newAuthService(config.Key, config.KeyID, config.Clock, nil, config.Logger)
@@ -138,6 +141,10 @@ func (service *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	if request.Method != http.MethodPost {
 		writer.Header().Set("Allow", http.MethodPost)
 		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if request.URL.Path == "/v1/images/batch" {
+		service.handleBatch(writer, request)
 		return
 	}
 	if request.URL.Path != "/image" {
@@ -182,7 +189,14 @@ func (service *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
+	if !service.acquireTransform(request.Context()) {
+		return
+	}
+	defer service.releaseTransform()
 	source, err := service.decodeImage(request.Body)
+	if request.Context().Err() != nil {
+		return
+	}
 	if err != nil {
 		service.writeImageError(writer, err)
 		return
@@ -190,14 +204,17 @@ func (service *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	if trim == "alpha" {
 		source = trimTransparent(source)
 	}
-	writer.Header().Set("Content-Type", "image/png")
-	writer.Header().Set("Cache-Control", service.cacheControl)
 	output := image.Image(nil)
 	if mode == "contain" {
 		output = containAndScale(source, width, height)
 	} else {
 		output = centerCropAndScale(source, width, height)
 	}
+	if request.Context().Err() != nil {
+		return
+	}
+	writer.Header().Set("Content-Type", "image/png")
+	writer.Header().Set("Cache-Control", service.cacheControl)
 	if err := png.Encode(writer, output); err != nil {
 		service.logger.Printf("encode image: %v", err)
 		return
@@ -205,6 +222,24 @@ func (service *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	bounds := source.Bounds()
 	service.logger.Printf("processed image: source=%dx%d output=%dx%d", bounds.Dx(), bounds.Dy(), width, height)
 }
+
+func (service *handler) acquireTransform(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	select {
+	case service.transforms <- struct{}{}:
+		if ctx.Err() != nil {
+			service.releaseTransform()
+			return false
+		}
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (service *handler) releaseTransform() { <-service.transforms }
 
 func parseDimensions(request *http.Request) (int, int, error) {
 	width, err := parseDimension(request.URL.Query().Get("width"))

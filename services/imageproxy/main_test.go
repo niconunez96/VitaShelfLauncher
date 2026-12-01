@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -206,6 +209,45 @@ func TestServerUsesHardenedTimeouts(t *testing.T) {
 	}
 	if server.Handler == nil {
 		t.Fatal("server.Handler is nil")
+	}
+}
+
+func TestRawBatchHeaderCompatibility(t *testing.T) {
+	expected := map[string]string{
+		"width=12&height=12":              "2a30ba226726de9b31a9e4a901139b231b59b6bae2683aa20a823da169119340",
+		"width=12&height=12&mode=contain": "67309abc62addaec117db5a7297745da021e7cb5cbe52988e1948d7d8d4db648",
+		"width=12&height=12&trim=alpha":   "2a30ba226726de9b31a9e4a901139b231b59b6bae2683aa20a823da169119340",
+		"width=0&height=12":              "b40bdff9633c06e3e6b14e229b8e575a75d8fcef4e267c929ef9e4ec730f2afe",
+		"width=12&height=12&mode=invalid": "52e9bddb5499141bb9f46ae28b9bd640d43834e6d73440d08aa6a7fbbbcfbe21",
+	}
+	for _, public := range []bool{false, true} {
+		var service http.Handler = NewHandler(Config{Logger: log.New(io.Discard, "", 0)})
+		token := ""
+		if public {
+			service = newPublicHandler(nil, generousLimits(), nil)
+			token = handshake(t, service, "raw-compatibility")
+		}
+		for _, query := range []string{"width=12&height=12", "width=12&height=12&mode=contain", "width=12&height=12&trim=alpha", "width=0&height=12", "width=12&height=12&mode=invalid"} {
+			request := httptest.NewRequest(http.MethodPost, "/image?"+query, sourcePNG(t, 24, 12))
+			request.Header.Set("X-Image-Width", "1024")
+			request.Header.Set("X-Image-Mode", "contain")
+			if public {
+				request.Header.Set("Authorization", "Bearer "+token)
+			}
+			response := httptest.NewRecorder()
+			service.ServeHTTP(response, request)
+			wantStatus, wantType, wantCache := 200, "image/png", "public, max-age=86400"
+			if public {
+				wantCache = "private, max-age=86400"
+			}
+			if query == "width=0&height=12" || query == "width=12&height=12&mode=invalid" {
+				wantStatus, wantType, wantCache = 400, "text/plain; charset=utf-8", ""
+			}
+			if response.Code != wantStatus || response.Header().Get("Content-Type") != wantType || response.Header().Get("Cache-Control") != wantCache || fmt.Sprintf("%x", sha256.Sum256(response.Body.Bytes())) != expected[query] {
+				t.Fatalf("raw compatibility regression: public=%t query=%s status=%d headers=%v body=%x", public, query, response.Code, response.Header(), response.Body.Bytes())
+			}
+			fmt.Printf("raw public=%t query=%s status=%d headers=%v body-sha256=%x\n", public, query, response.Code, response.Header(), sha256.Sum256(response.Body.Bytes()))
+		}
 	}
 }
 

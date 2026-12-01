@@ -26,7 +26,7 @@ if(NOT VP_IMAGE_SERVICE_KEY_ID MATCHES "^[A-Za-z0-9_-]*$" OR
 endif()
 configure_file(image_service_build.h.in image_service_build.h @ONLY)
 
-add_library(vitashelflauncher_core src/core/vitashelflauncher.c src/core/vita_titles.c src/core/integrations.c src/core/library_preferences.c src/core/image_service_auth.c src/core/savestates.c)
+add_library(vitashelflauncher_core src/core/vitashelflauncher.c src/core/vita_titles.c src/core/integrations.c src/core/library_preferences.c src/core/image_service_auth.c src/core/savestates.c src/core/image_batch.c)
 target_include_directories(vitashelflauncher_core PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_options(vitashelflauncher_core PRIVATE -Wall -Wextra -Werror)
 
@@ -52,7 +52,8 @@ if(DEFINED ENV{VITASDK})
     src/vita/savestate_session.c
     src/vita/savestate_sync.c
     src/vita/inet_pton_compat.c
-    src/vita/image_service.c)
+    src/vita/image_service.c
+    src/vita/image_batch_transport.c)
   target_include_directories(vitashelflauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_definitions(vitashelflauncher PRIVATE VP_APP_VERSION="${VITA_VERSION}")
   # Catch large automatic buffers before they can exhaust a Vita thread stack.

@@ -248,6 +248,24 @@ typedef struct {
     void *context;
 } VpCoverTransformBackend;
 
+/* Separate contract: existing single-image positional initializers stay valid. */
+typedef struct {
+    const VpItem *item;
+    const char *destination;
+    bool background;
+    bool ready;
+} VpCacheImage;
+typedef struct {
+    const char *source_url, *bearer_token, *destination;
+    bool background, ready;
+} VpImageTransform;
+typedef struct {
+    void (*execute)(VpImageTransform *images, size_t count, const char *service_url, void *context);
+    void *context;
+} VpImageBatchBackend;
+bool vp_cache_images(VpCacheImage *images, size_t count, const VpRommConfig *config,
+                     VpImageBatchBackend backend);
+
 void vp_app_init(VpApp *app);
 void vp_app_cycle_screen(VpApp *app, int direction);
 void vp_app_cycle_view(VpApp *app);

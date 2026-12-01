@@ -94,7 +94,7 @@ class HttpPerfLoggingTest(unittest.TestCase):
 
     def test_transform_paths_record_request_timing(self):
         backend = (ROOT / "src/vita/vita_backend.c").read_text()
-        for signature in ("static bool post_transform(", "static bool transform_image("):
+        for signature in ("static bool post_transform(", "static bool stage_image("):
             function = body(backend, signature)
             self.assertIn("log_http_perf(", function, signature)
             self.assertIn("CURLINFO_TOTAL_TIME", function, signature)

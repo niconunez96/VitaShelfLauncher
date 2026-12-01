@@ -168,7 +168,10 @@ func TestPublicGlobalConcurrencyIsBounded(t *testing.T) {
 		bodies[index] = newGatedBody()
 		responses[index] = httptest.NewRecorder()
 		done[index] = make(chan struct{})
-		request := httptest.NewRequest(http.MethodPost, "/image?width=64&height=64", nil)
+		// Admission includes batch uploads, before they enter the separate
+		// three-transform gate. Four raw decoders cannot all run now.
+		request := httptest.NewRequest(http.MethodPost, "/v1/images/batch", nil)
+		request.Header.Set("Content-Type", "multipart/form-data; boundary=test")
 		request.Body = bodies[index]
 		request.Header.Set("Authorization", "Bearer "+tokens[index])
 		go func(index int) {
