@@ -60,7 +60,7 @@ int main(void) {
     puts("Official session refresh/wait, no anonymous fallback and complete legacy bearer: PASS");
 }
 '''.replace("/*FUNCTIONS*/", functions)
-        with tempfile.TemporaryDirectory(prefix="vitashelf-batch-auth-", dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vitashelf-batch-auth-") as tmp:
             binary = Path(tmp) / "auth"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude",
                             "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c", "-o", str(binary)],
@@ -68,7 +68,7 @@ int main(void) {
             subprocess.run([str(binary)], cwd=tmp, check=True)
 
     def test_portable_framing(self):
-        with tempfile.TemporaryDirectory(prefix="vitashelf-framing-", dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vitashelf-framing-") as tmp:
             binary = Path(tmp) / "framing"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude",
                             "src/core/image_batch.c", "tests/test_image_batch.c", "-o", str(binary)],
@@ -160,7 +160,7 @@ int main(void) {
     puts("Batch transport partial success, staged fallback and unsupported caching: PASS");
 }
 '''
-        with tempfile.TemporaryDirectory(prefix="vitashelf-batch-", dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vitashelf-batch-") as tmp:
             binary = Path(tmp) / "transport"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                             "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/image_batch.c",
