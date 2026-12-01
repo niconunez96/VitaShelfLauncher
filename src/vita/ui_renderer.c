@@ -880,34 +880,45 @@ static void render_savestate_modal(const VpUiFrame *f) {
         text(f,VP_TYPE_DESCRIPTION,64,463,832,secondary,vp_tr("Usa el mismo núcleo y una versión de estado compatible."));
     }
     dpad(80,488); text(f,VP_TYPE_FOOTER,100,493,76,secondary,vp_tr("Elegir"));
-    button(0,216,488); text(f,VP_TYPE_FOOTER,236,493,140,primary,vp_tr(saves?"Subir partida":"Subir estado"));
-    button(2,410,488); text(f,VP_TYPE_FOOTER,430,493,160,primary,vp_tr(saves?"Descargar partida":"Descargar estado"));
+    button(0,216,488); text(f,VP_TYPE_FOOTER,236,493,140,primary,vp_tr(saves?"Descargar partida":"Descargar estado"));
+    button(2,410,488); text(f,VP_TYPE_FOOTER,430,493,160,primary,vp_tr(saves?"Subir partida":"Subir estado"));
     button(3,624,488); text(f,VP_TYPE_FOOTER,644,493,120,primary,vp_tr("Actualizar"));
     button(1,804,488); text(f,VP_TYPE_FOOTER,824,493,72,primary,vp_tr("Volver"));
     if (s->confirm!=VP_STATE_OP_NONE) {
         bool pull=s->confirm==VP_STATE_OP_PULL;
+        bool overwrite=!pull && vp_state_screen_can_overwrite(s);
         vita2d_draw_rectangle(0,0,960,544,C(0,0,0,190));
         round_rect(196,146,568,244,16,C(18,28,48,255));
         if (saves) (void)snprintf(label,sizeof(label),"%s",vp_tr(pull?"¿Descargar la partida del juego?":"¿Subir la partida del juego?"));
         else (void)snprintf(label,sizeof(label),vp_tr(pull?"¿Descargar en la ranura %u?":"¿Subir la ranura %u?"),
             (unsigned)(s->row-1));
         text(f,VP_TYPE_PAGE_SUBTITLE,220,188,520,primary,label);
-        paragraph(f,VP_TYPE_DESCRIPTION,220,220,520,2,secondary,vp_tr(pull?
-            (saves?"Reemplazará la partida local. La copia de RomM no cambiará.":
-            "Reemplazará esta ranura local. El estado de RomM no cambiará."):
-            "Se creará una nueva copia en RomM. Las copias anteriores no cambiarán."));
-        if (saves) text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
-            vp_tr("Usa el mismo juego y un formato SRAM compatible."));
-        else if (pull && s->remote.states[s->remote_selected].emulator[0] &&
-            !vp_states_core_matches(s->remote.states[s->remote_selected].emulator,s->paths.core_id))
-            text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
-                vp_tr("Núcleo distinto: puede que no cargue. ¿Descargar de todos modos?"));
-        else if (pull && !s->remote.states[s->remote_selected].emulator[0])
-            text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),vp_tr("Núcleo desconocido: compatibilidad no verificada."));
+        if (overwrite) {
+            const VpRemoteState *remote=s->remote_selected<s->remote.count?&s->remote.states[s->remote_selected]:NULL;
+            paragraph(f,VP_TYPE_DESCRIPTION,220,220,520,2,secondary,
+                vp_tr("Crea una copia nueva o sobrescribe la copia remota seleccionada. Círculo cancela."));
+            (void)snprintf(label,sizeof(label),vp_tr("Se sobrescribirá: %s"),
+                remote && remote->name[0]?remote->name:(remote?remote->id:""));
+            text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),label);
+        } else {
+            paragraph(f,VP_TYPE_DESCRIPTION,220,220,520,2,secondary,vp_tr(pull?
+                (saves?"Reemplazará la partida local. La copia de RomM no cambiará.":
+                "Reemplazará esta ranura local. El estado de RomM no cambiará."):
+                "Se creará una nueva copia en RomM. Las copias anteriores no cambiarán."));
+            if (saves) text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
+                vp_tr("Usa el mismo juego y un formato SRAM compatible."));
+            else if (pull && s->remote.states[s->remote_selected].emulator[0] &&
+                !vp_states_core_matches(s->remote.states[s->remote_selected].emulator,s->paths.core_id))
+                text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
+                    vp_tr("Núcleo distinto: puede que no cargue. ¿Descargar de todos modos?"));
+            else if (pull && !s->remote.states[s->remote_selected].emulator[0])
+                text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),vp_tr("Núcleo desconocido: compatibilidad no verificada."));
+        }
         for (int accept=0;accept<2;accept++) {
             int x=accept?500:220;
             round_rect(x,310,240,58,10,s->confirm_accept==(bool)accept?C(45,76,114,255):C(25,38,61,255));
-            text(f,VP_TYPE_SETTINGS_ROW,x+20,347,200,primary,vp_tr(accept?"Confirmar":"Cancelar"));
+            text(f,VP_TYPE_SETTINGS_ROW,x+20,347,200,primary,vp_tr(overwrite?
+                (accept?"Sobrescribir":"Nueva copia"):(accept?"Confirmar":"Cancelar")));
         }
     }
 }

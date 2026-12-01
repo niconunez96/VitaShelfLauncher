@@ -92,11 +92,24 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
     }
     if (t->operation==VP_STATE_OP_PUSH) {
         VpLocalState local;
+        bool update=t->overwrite;
         if (!vp_state_local_read(t->paths.slot[t->slot],&local) || !local.exists)
             return failure(t,"Local savestate slot is empty");
         if (t->kind==VP_SYNC_SAVES && !vp_save_file_raw(t->paths.slot[t->slot]))
             return failure(t,"Compressed or unreadable saves are not supported; use raw SRAM");
-        if (!vp_sync_upload_url(t->kind,config->base_url,item->remote_id,t->paths.core_id,url,sizeof(url)) ||
+        if (update) {
+            /* RomM keeps the stored file name and emulator, so only replace a compatible entry. */
+            if (t->selected.missing || !t->selected.id[0] || !t->selected.name[0])
+                return failure(t,"No remote copy selected to overwrite");
+            if (t->kind==VP_SYNC_SAVES && !vp_saves_supported_name(t->selected.name))
+                return failure(t,"Only raw .srm or .sav files can overwrite an in-game save");
+            if (t->kind==VP_SYNC_STATES && t->selected.emulator[0] &&
+                !vp_states_core_matches(t->selected.emulator,t->paths.core_id))
+                return failure(t,"Cannot overwrite a state from another core");
+            if (!vp_sync_update_url(t->kind,config->base_url,t->selected.id,url,sizeof(url)) ||
+                snprintf(name,sizeof(name),"%s",t->selected.name)>=(int)sizeof(name))
+                return failure(t,"Invalid savestate request");
+        } else if (!vp_sync_upload_url(t->kind,config->base_url,item->remote_id,t->paths.core_id,url,sizeof(url)) ||
             !vp_sync_upload_name(t->kind,item,t->nonce,name,sizeof(name))) return failure(t,"Invalid savestate request");
         /* Screenshots are optional; never make a valid state depend on a bad image. */
         image[0]=0;
@@ -110,9 +123,12 @@ bool vp_state_task_run(VpStateTask *t,const VpRommConfig *config,const VpItem *i
         }
         response=malloc(VP_FETCH_RESPONSE_SIZE);
         if (!response) return failure(t,"Not enough memory for savestate upload");
-        ok=t->kind==VP_SYNC_SAVES?
-            vp_saves_http_upload(config,url,t->paths.slot[t->slot],name,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error)):
-            vp_states_http_upload(config,url,t->paths.slot[t->slot],name,image,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error));
+        if (t->kind==VP_SYNC_SAVES)
+            ok=update?vp_saves_http_update(config,url,t->paths.slot[t->slot],name,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error)):
+                       vp_saves_http_upload(config,url,t->paths.slot[t->slot],name,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error));
+        else
+            ok=update?vp_states_http_update(config,url,t->paths.slot[t->slot],name,image,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error)):
+                       vp_states_http_upload(config,url,t->paths.slot[t->slot],name,image,response,VP_FETCH_RESPONSE_SIZE,t->error,sizeof(t->error));
         /* A transfer timeout can mean the server accepted it: never auto-retry. */
         free(response);
         return ok;

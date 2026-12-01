@@ -78,6 +78,13 @@ int main(void) {
     assert(!strcmp(url,"https://host/romm/api/saves/12/content"));
     assert(vp_sync_upload_url(VP_SYNC_SAVES,"https://host/romm","7","mGBA",url,sizeof(url)));
     assert(!strcmp(url,"https://host/romm/api/saves?rom_id=7&emulator=mGBA"));
+    assert(vp_sync_update_url(VP_SYNC_STATES,"https://host/team/states/romm/api/","9",url,sizeof(url)));
+    assert(!strcmp(url,"https://host/team/states/romm/api/states/9"));
+    assert(vp_sync_update_url(VP_SYNC_SAVES,"https://host/romm","12",url,sizeof(url)));
+    assert(!strcmp(url,"https://host/romm/api/saves/12"));
+    assert(!vp_sync_update_url(VP_SYNC_STATES,"https://host","../9",url,sizeof(url)) && !url[0]);
+    assert(!vp_sync_update_url(VP_SYNC_STATES,"https://host","9",url,8) && !url[0]);
+    assert(!vp_sync_update_url(VP_SYNC_STATES,"https://u@host","9",url,sizeof(url)) && !url[0]);
     assert(vp_sync_upload_name(VP_SYNC_SAVES,&item,123,name,sizeof(name)));
     assert(!strcmp(name,"A_Game-123.srm"));
     assert(vp_saves_supported_name("Game.SRM") && vp_saves_supported_name("Game.sav"));

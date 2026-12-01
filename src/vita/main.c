@@ -1124,6 +1124,7 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
         task->slot=state_screen.row?state_screen.row-1:0;
         if (state_screen.remote_selected<state_screen.remote.count)
             task->selected=state_screen.remote.states[state_screen.remote_selected];
+        task->overwrite=state_requested==VP_STATE_OP_PUSH && state_screen.push_overwrite;
         (void)snprintf(task->retroarch_root,sizeof(task->retroarch_root),"%s",retroarch_root);
     }
     background_job.active = true;
@@ -1205,20 +1206,8 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
         memset(&state_screen.remote,0,sizeof(state_screen.remote));
         if (succeeded) {
             state_screen.remote=task->remote;
+            /* Lists are newest-first; never silently target an older compatible entry. */
             state_screen.remote_selected=0;
-            bool matched=false;
-            for (size_t i=0;i<task->remote.count;i++)
-                if (!task->remote.states[i].missing && (task->kind==VP_SYNC_SAVES?
-                    vp_saves_supported_name(task->remote.states[i].name):vp_states_core_matches(
-                    task->remote.states[i].emulator,task->paths.core_id))) {
-                    state_screen.remote_selected=i;
-                    matched=true;
-                    break;
-                }
-            /* Prefer a compatible state, but still show an available one from another core. */
-            if (task->kind==VP_SYNC_STATES && !matched)
-                for (size_t i=0;i<task->remote.count;i++)
-                    if (!task->remote.states[i].missing) { state_screen.remote_selected=i; break; }
         }
     } else if (task->operation==VP_STATE_OP_PULL && succeeded) {
         /* A stale task never gets to promote bytes over the user's local slot. */
@@ -1229,7 +1218,10 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
         else show_notification(&app,succeeded?"Estado descargado en la ranura %u":"No se pudo reemplazar la ranura %u",
             (unsigned)task->slot);
     } else if (task->operation==VP_STATE_OP_PUSH && succeeded) {
-        show_notification(&app,task->kind==VP_SYNC_SAVES?"Partida subida como una nueva copia en RomM":"Estado subido como una nueva copia en RomM");
+        if (task->overwrite)
+            show_notification(&app,task->kind==VP_SYNC_SAVES?"Partida sobrescrita en RomM":"Estado sobrescrito en RomM");
+        else
+            show_notification(&app,task->kind==VP_SYNC_SAVES?"Partida subida como una nueva copia en RomM":"Estado subido como una nueva copia en RomM");
     } else if (task->operation==VP_STATE_OP_PREVIEW && succeeded) {
         if (state_screen.remote_preview[0]) (void)remove(state_screen.remote_preview);
         (void)snprintf(state_screen.remote_preview,sizeof(state_screen.remote_preview),"%s",task->preview_staging);
@@ -2998,7 +2990,7 @@ static void handle_library_modal_input(unsigned int pressed) {
         else if (pressed&SCE_CTRL_LEFT) input=VP_STATE_INPUT_LEFT;
         else if (pressed&SCE_CTRL_RIGHT) input=VP_STATE_INPUT_RIGHT;
         else if (pressed&SCE_CTRL_CROSS) input=VP_STATE_INPUT_CROSS;
-        else if (pressed&SCE_CTRL_SQUARE) input=VP_STATE_INPUT_PULL;
+        else if (pressed&SCE_CTRL_SQUARE) input=VP_STATE_INPUT_PUSH;
         else if (pressed&SCE_CTRL_TRIANGLE) input=VP_STATE_INPUT_REFRESH;
         else return;
         if (state_screen.ready || input==VP_STATE_INPUT_REFRESH ||

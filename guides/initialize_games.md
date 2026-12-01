@@ -43,8 +43,8 @@ The screen opens on **States**. Press **L/R** or tap a tab to switch between **S
 
 1. Save using the game's own save feature, then close RetroArch before transferring.
 2. Switch to **Saves**. Select the RomM card and use D-pad left/right to choose a remote save, newest first.
-3. Select the single local **In-game save** card. Press **Square** to download into the game's `.srm` path, or **X** to upload the local save as a new remote copy.
-4. Choose **Confirm**; **Cancel** is selected initially. Launch the same game and load progress through the game's own menu, not RetroArch's **Load State**.
+3. Select the single local **In-game save** card. Press **X** to download into the game's `.srm` path, or **Square** to upload the local save.
+4. Confirm the transfer as described below. Launch the same game and load progress through the game's own menu, not RetroArch's **Load State**.
 
 This mode uses RomM's **Saves API** and supports raw, single-file RetroArch SRAM. Remote `.srm` and `.sav` files are candidates, **not proof of compatibility**: only pull a file whose game/version and raw save format match. No format conversion is performed. Known compressed containers are rejected; disable RetroArch save-file compression before using this mode. Memory cards, arcade save sets, RTC sidecars, PSP/Adrenaline, and standalone-emulator saves are not transferred.
 
@@ -54,17 +54,23 @@ The local file defaults to `<retroarch_root>/savefiles/<core-name>/<installed-RO
 
 1. Use the D-pad to select the RomM card, then left/right to browse remote states, newest first.
 2. Select one of the four local RetroArch slots, **0–3**.
-3. Press **Square** to download the selected remote state into that slot, or **X** to upload that slot as a new remote copy. Choose **Confirm** in the dialog; **Cancel** is selected initially.
+3. Press **X** to download the selected remote state into that slot, or **Square** to upload that slot. Confirm the transfer as described below.
 4. Launch the game and use RetroArch's **Load State** on the downloaded slot. To upload new progress, create a state in one of these slots in RetroArch, close the emulator, then return to VitaShelf.
 
 **Triangle** refreshes the list and local files. Tapping a local slot only selects it; use the footer buttons to transfer. Dates and previews are shown when available. Only the newest 32 remote entries are retained in the picker; a `+` indicates additional entries. Unsupported/missing previews use a placeholder.
 
+### Confirm a transfer
+
+- Downloads ask for **Confirm**, with **Cancel** selected initially.
+- Uploads offer **Overwrite** (selected initially) and **New copy** when the selected remote entry can be replaced. The newest entry is selected by default; browse the RomM card first to target a different entry. The dialog shows the file that **Overwrite** will replace. Press **X** to execute the highlighted choice, or **Circle** to cancel.
+- Without a replaceable entry, uploads ask for **Confirm** to create a new copy, with **Cancel** selected initially. Missing remote files and states from a different core cannot be overwritten; raw `.srm`/`.sav` saves can be overwritten regardless of emulator metadata.
+
 The launcher reads `ux0:data/retroarch/retroarch.cfg`, including mode-specific directory sorting and core/content overrides. If RetroArch is elsewhere, set `retroarch_root` in VitaShelf's configuration. Unsupported profiles, playlist/multi-disc paths, includes, and ambiguous paths are refused rather than writing to a guessed location.
 
-Use the same ROM and compatible core builds on every device. A matching core name is **not** proof of cross-device state compatibility. Known core mismatches cannot be downloaded; missing core metadata is explicitly warned about before confirmation. The emulator still creates/loads states; VitaShelf transfers their bytes without converting formats. Previews require a supported PNG (at most 512×512).
+Use the same ROM and compatible core builds on every device. A matching core name is **not** proof of cross-device state compatibility. Downloads warn about different or unknown cores before confirmation. The emulator still creates/loads states; VitaShelf transfers their bytes without converting formats. Previews require a supported PNG (at most 512×512).
 
 ### Transfer safety
 
-Both modes stage downloads and check the game, server, screen generation, and mode before replacing local data. If replacement cannot be rolled back, `.vp-recovery` files preserve the old data; recover these in VitaShell before retrying. Uploads use unique timestamped names, never intentionally replace/delete remote entries, and are never automatically retried. If a request fails after reaching the server, **refresh before retrying** to check whether the new copy already exists. Actual RomM-server and cross-device loading validation remain an end-to-end check for your setup.
+Both modes stage downloads and check the game, server, screen generation, and mode before replacing local data. If replacement cannot be rolled back, `.vp-recovery` files preserve the old data; recover these in VitaShell before retrying. **New copy** uploads use unique timestamped names. **Overwrite** replaces the selected entry's bytes in place, retaining its file name and emulator metadata; it does not preserve the previous remote content. Uploads are never automatically retried. If a request fails after reaching the server, **refresh before retrying** to check whether the new copy or overwrite was accepted. Actual RomM-server and cross-device loading validation remain an end-to-end check for your setup.
 
 Launch failed? See [Problems and debugging](problems_debugging.md).

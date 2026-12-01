@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static int downloads,uploads,preview_requests;
+static int downloads,uploads,updates,preview_requests;
 static bool transfer_ok=true;
 static bool save_mode;
 static const char *download_bytes="remote bytes";
@@ -52,6 +52,20 @@ bool vp_states_http_upload(const VpRommConfig *c,const char *url,const char *sou
     assert(!strcmp(name,"Game-12345.state") && !image[0]); expect(source,"remote bytes");
     (void)snprintf(out,cap,"{\"id\":10}"); return transfer_ok;
 }
+bool vp_saves_http_update(const VpRommConfig *c,const char *url,const char *source,const char *name,
+                           char *out,size_t cap,char *err,size_t ecap) {
+    (void)c;(void)err;(void)ecap; updates++;
+    assert(!strcmp(url,"https://fixture.invalid/romm/api/saves/9"));
+    assert(!strcmp(name,"Game.sav")); expect(source,"remote bytes");
+    (void)snprintf(out,cap,"{\"id\":9}"); return transfer_ok;
+}
+bool vp_states_http_update(const VpRommConfig *c,const char *url,const char *source,const char *name,
+                            const char *image,char *out,size_t cap,char *err,size_t ecap) {
+    (void)c;(void)err;(void)ecap; updates++;
+    assert(!strcmp(url,"https://fixture.invalid/romm/api/states/9"));
+    assert(!strcmp(name,"remote.state") && !image[0]); expect(source,"remote bytes");
+    (void)snprintf(out,cap,"{\"id\":9}"); return transfer_ok;
+}
 int main(void) {
     char scratch[512],*root,error[192];
     const char *temporary=getenv("TMPDIR");
@@ -92,6 +106,15 @@ int main(void) {
     transfer_ok=true; task->operation=VP_STATE_OP_PUSH;
     assert(vp_state_task_run(task,&config,&item)); assert(uploads==1);
     expect(task->paths.slot[0],"remote bytes");
+    /* Overwrite replaces the selected remote entry in place. */
+    task->overwrite=true;
+    assert(vp_state_task_run(task,&config,&item) && updates==1 && uploads==1);
+    task->selected.missing=true;
+    assert(!vp_state_task_run(task,&config,&item) && updates==1);
+    task->selected.missing=false;
+    strcpy(task->selected.emulator,"snes9x");
+    assert(!vp_state_task_run(task,&config,&item) && updates==1);
+    strcpy(task->selected.emulator,"gpsp"); task->overwrite=false;
     metadata="{\"items\":[]}"; task->operation=VP_STATE_OP_LIST;
     assert(!vp_state_task_run(task,&config,&item));
     assert(vp_state_paths(&item,&task->launches,root,&task->paths,error,sizeof(error)));
@@ -110,6 +133,9 @@ int main(void) {
     expect(task->paths.slot[0],"remote bytes"); vp_state_task_discard(task);
     task->operation=VP_STATE_OP_PUSH;
     assert(vp_state_task_run(task,&config,&item) && uploads==2);
+    task->overwrite=true;
+    assert(vp_state_task_run(task,&config,&item) && updates==2);
+    task->overwrite=false;
     task->operation=VP_STATE_OP_PULL;
     int before=downloads;
     strcpy(task->selected.name,"Game.state");

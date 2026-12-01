@@ -402,6 +402,7 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
     static VpStateScreen screen;
     screen.ready=true; screen.row=1; screen.remote.count=1;
     strcpy(screen.paths.core_name,"gpSP");
+    strcpy(screen.paths.core_id,"gpsp");
     strcpy(screen.remote.states[0].name,"Game-20261130.state");
     strcpy(screen.remote.states[0].emulator,"gpsp");
     strcpy(screen.remote.states[0].updated_at,"2026-11-30T12:34:00Z");
@@ -429,7 +430,9 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
     for (int operation=0;operation<2;operation++) {
         screen.confirm=operation?VP_STATE_OP_PUSH:VP_STATE_OP_PULL;
         settle(frame);
-        assert(strstr(frame_text,"Confirmar\n") && strstr(frame_text,"Cancelar\n"));
+        assert(strstr(frame_text,operation?"Nueva copia\n":"Confirmar\n"));
+        assert(strstr(frame_text,operation?"Sobrescribir\n":"Cancelar\n"));
+        assert(strstr(frame_text,operation?"Se sobrescribirá: Game-20261130.state\n":"¿Descargar en la ranura 0?\n"));
         assert(strstr(frame_text,operation?"¿Subir la ranura 0?\n":"¿Descargar en la ranura 0?\n"));
         if (directory) {
             char path[1024]; (void)snprintf(path,sizeof(path),"%s/savestate-%s-confirm.png",directory,operation?"push":"pull");
@@ -451,7 +454,9 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
         screen.confirm=operation?VP_STATE_OP_PUSH:VP_STATE_OP_PULL;
         settle(frame);
         assert(strstr(frame_text,operation?"¿Subir la partida del juego?\n":"¿Descargar la partida del juego?\n"));
-        assert(strstr(frame_text,"Confirmar\n") && strstr(frame_text,"Cancelar\n"));
+        assert(strstr(frame_text,operation?"Nueva copia\n":"Confirmar\n"));
+        assert(strstr(frame_text,operation?"Sobrescribir\n":"Cancelar\n"));
+        assert(strstr(frame_text,operation?"Se sobrescribirá: Game-20261130.srm\n":"¿Descargar la partida del juego?\n"));
         if (directory) {
             char path[1024]; (void)snprintf(path,sizeof(path),"%s/save-%s-confirm.png",directory,operation?"push":"pull");
             assert(!cairo_surface_write_to_png(canvas,path));

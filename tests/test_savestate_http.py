@@ -73,6 +73,9 @@ class Fixture(BaseHTTPRequestHandler):
     def do_POST(self):
         self.reply(post=True)
 
+    def do_PUT(self):
+        self.reply(post=True)
+
 
 class SavestateHttpTest(unittest.TestCase):
     @classmethod
@@ -164,11 +167,11 @@ class SavestateHttpTest(unittest.TestCase):
                     self.base + "/%252e%252e/outside", self.base + "/%2f../outside",
                     self.base + "/\\../outside", "https" + self.url[4:]):
             with self.subTest(url=url):
-                for operation in ("json", "download", "upload"):
+                for operation in ("json", "download", "upload", "update", "update-save"):
                     self.run_api(operation, url=url, expected="0\n\nInvalid savestate request\n")
                 self.assertFalse(self.staging.exists())
         for token in ("bad\rheader", "bad\nheader", "bad\x01header"):
-            for operation in ("json", "download", "upload"):
+            for operation in ("json", "download", "upload", "update", "update-save"):
                 self.run_api(operation, token=token, expected="0\n\nInvalid savestate request\n")
             self.assertFalse(self.staging.exists())
         for base in (self.base + "?query=1", self.base + "#frag",
@@ -263,6 +266,40 @@ class SavestateHttpTest(unittest.TestCase):
             self.run_api("upload", preview=preview,
                          expected="0\n\nInvalid savestate preview\n")
         self.assertEqual(self.server.requests, [])
+
+    def test_update_multipart_replaces_selected_id_and_preserves_remote_stem(self):
+        for operation, resource, filename, field, preview in (
+                ("update", "states", "existing.state", "stateFile", self.preview),
+                ("update-save", "saves", "existing.sav", "saveFile", "-")):
+            with self.subTest(operation=operation):
+                self.run_api(operation, url=f"{self.base}/api/{resource}/17",
+                             filename=filename, preview=preview, expected='1\n{"id":17}\n\n')
+                method, path, headers, body = self.server.requests[-1]
+                self.assertEqual((method, path), ("PUT", f"/romm/api/{resource}/17"))
+                self.assertEqual(headers["Authorization"], "Bearer fixture-token")
+                mime = BytesParser(policy=policy.default).parsebytes(
+                    b"Content-Type: " + headers["Content-Type"].encode() + b"\r\n\r\n" + body)
+                parts = list(mime.iter_parts())
+                self.assertEqual(len(parts), 2 if preview != "-" else 1)
+                self.assertEqual(parts[0].get_param("name", header="content-disposition"), field)
+                self.assertEqual(parts[0].get_filename(), filename)
+                self.assertEqual(parts[0].get_payload(decode=True), STATE)
+                if preview != "-":
+                    self.assertEqual(parts[1].get_param("name", header="content-disposition"), "screenshotFile")
+                    self.assertEqual(parts[1].get_filename(), "existing.png")
+                    self.assertEqual(parts[1].get_payload(decode=True), png())
+        self.assertEqual(len(self.server.requests), 2)
+
+    def test_update_failure_is_not_retried_or_redirected(self):
+        for operation, resource in (("update", "states"), ("update-save", "saves")):
+            for case, message in (("auth", "Savestate server rejected request"),
+                                  ("server", "Savestate server rejected request"),
+                                  ("redirect", "Savestate server rejected request"),
+                                  ("partial", "Savestate transfer failed")):
+                before = len(self.server.requests)
+                self.run_api(operation, url=f"{self.base}/api/{resource}/17?case={case}",
+                             expected=f"0\n\n{message}\n")
+                self.assertEqual(len(self.server.requests), before + 1)
 
     def test_save_multipart_uses_savefile_and_preserves_bytes(self):
         self.run_api("upload-save", url=self.base + "/api/saves?rom_id=42&emulator=gpsp",

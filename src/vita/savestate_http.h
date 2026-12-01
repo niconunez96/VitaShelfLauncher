@@ -41,4 +41,16 @@ bool vp_saves_http_upload(const VpRommConfig *config, const char *url,
                            const char *source, const char *remote_filename,
                            char *response, size_t capacity, char *error, size_t error_capacity);
 
+/* PUT an existing entry's bytes in place. RomM ignores the multipart state/save
+ * filename for the content and keeps the stored file name and emulator; the
+ * name here only seeds the optional screenshot stem. Same limits and 2xx JSON
+ * contract as the POST uploads. No retries. */
+bool vp_states_http_update(const VpRommConfig *config, const char *url,
+                           const char *source, const char *remote_filename,
+                           const char *preview, char *response, size_t capacity,
+                           char *error, size_t error_capacity);
+bool vp_saves_http_update(const VpRommConfig *config, const char *url,
+                          const char *source, const char *remote_filename,
+                          char *response, size_t capacity, char *error, size_t error_capacity);
+
 #endif

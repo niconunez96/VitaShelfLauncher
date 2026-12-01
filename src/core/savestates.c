@@ -394,6 +394,19 @@ bool vp_sync_upload_url(VpSyncKind kind,const char *s,const char *rom,const char
     if (!core) { if (out && cap) out[0]=0; return false; }
     return url(kind,s,rom,core,false,out,cap);
 }
+bool vp_sync_update_url(VpSyncKind kind,const char *base_url,const char *id,char *dest,size_t cap) {
+    char prefix[VP_STATE_PATH];
+    const char *resource;
+    int n;
+    if (!dest || !cap) return false;
+    dest[0]=0;
+    if ((kind!=VP_SYNC_STATES && kind!=VP_SYNC_SAVES) || !decimal(id) ||
+        !base(base_url,prefix,sizeof(prefix))) return false;
+    resource=kind==VP_SYNC_SAVES?"saves":"states";
+    n=snprintf(dest,cap,"%s/%s/%s",prefix,resource,id);
+    if (n<0 || (size_t)n>=cap) { dest[0]=0; return false; }
+    return true;
+}
 bool vp_states_list_url(const char *s,const char *rom,char *out,size_t cap) { return vp_sync_list_url(VP_SYNC_STATES,s,rom,out,cap); }
 bool vp_states_content_url(const char *s,const char *id,char *out,size_t cap) { return vp_sync_content_url(VP_SYNC_STATES,s,id,out,cap); }
 bool vp_states_upload_url(const char *s,const char *rom,const char *core,char *out,size_t cap) { return vp_sync_upload_url(VP_SYNC_STATES,s,rom,core,out,cap); }

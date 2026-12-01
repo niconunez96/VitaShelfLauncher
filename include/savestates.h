@@ -41,6 +41,8 @@ bool vp_sync_list_url(VpSyncKind kind, const char *base_url, const char *rom_id,
 bool vp_sync_content_url(VpSyncKind kind, const char *base_url, const char *id, char *dest, size_t cap);
 bool vp_sync_upload_url(VpSyncKind kind, const char *base_url, const char *rom_id,
                         const char *core, char *dest, size_t cap);
+/* PUT target that replaces an existing entry's bytes; RomM keeps its file name and emulator. */
+bool vp_sync_update_url(VpSyncKind kind, const char *base_url, const char *id, char *dest, size_t cap);
 bool vp_sync_upload_name(VpSyncKind kind, const VpItem *item, unsigned long long nonce, char *dest, size_t cap);
 /* Raw .srm/.sav candidates only; extension does not prove format compatibility. */
 bool vp_saves_supported_name(const char *name);

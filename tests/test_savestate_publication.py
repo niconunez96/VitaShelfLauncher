@@ -35,6 +35,34 @@ int main(int argc,char **argv) {
     state_screen.busy=true; state_screen.ready=true; state_screen.generation=3;
     romm_connection.revision=4; task->generation=3; task->operation=VP_STATE_OP_PULL;
     library_modal=VP_LIBRARY_MODAL_SAVESTATES;
+    if (!strncmp(argv[1],"list-",5)) {
+        bool save=strstr(argv[1],"save")!=NULL;
+        task->operation=VP_STATE_OP_LIST;
+        task->kind=state_screen.kind=save?VP_SYNC_SAVES:VP_SYNC_STATES;
+        strcpy(task->paths.core_id,"gpsp");
+        task->local[0].exists=true;
+        task->remote.count=2;
+        strcpy(task->remote.states[0].id,"90");
+        strcpy(task->remote.states[0].name,save?"newest.zip":"newest.state");
+        strcpy(task->remote.states[1].id,"22");
+        strcpy(task->remote.states[1].name,save?"older.sav":"older.state");
+        strcpy(task->remote.states[1].emulator,"gpsp");
+        if (!strcmp(argv[1],"list-other")) strcpy(task->remote.states[0].emulator,"snes9x");
+        if (!strcmp(argv[1],"list-save-missing")) {
+            strcpy(task->remote.states[0].name,"newest.sav");
+            task->remote.states[0].missing=true;
+        }
+        state_job_publish(true,revision);
+        assert(state_screen.remote_selected==0 && !strcmp(state_screen.remote.states[0].id,"90"));
+        assert(!state_screen.busy && discards==1 && promotions==0);
+        assert(starts==(save?0:1));
+        state_screen.row=1;
+        vp_state_screen_input(&state_screen,VP_STATE_INPUT_PUSH);
+        assert(state_screen.confirm==VP_STATE_OP_PUSH);
+        assert(state_screen.confirm_accept==(!strcmp(argv[1],"list-unknown")));
+        puts("publication identity and busy ownership: PASS");
+        return 0;
+    }
     if (!strcmp(argv[1],"item")) strcpy(app.catalog.items[0].id,"romm:8");
     if (!strcmp(argv[1],"revision")) revision=3;
     if (!strcmp(argv[1],"generation")) task->generation=2;
@@ -65,7 +93,8 @@ class SavestatePublicationTest(unittest.TestCase):
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
                 "-x", "c", "-", "src/core/savestates.c", "src/vita/savestate_session.c", "src/core/i18n.c",
                 "-o", str(binary)], input=PREFIX + body + CASES, text=True, cwd=ROOT, check=True)
-            for case in ("item", "revision", "generation", "kind", "fresh", "save-fresh"):
+            for case in ("item", "revision", "generation", "kind", "fresh", "save-fresh",
+                         "list-unknown", "list-other", "list-save-unsupported", "list-save-missing"):
                 result = subprocess.run([str(binary), case], cwd=directory, text=True,
                                         capture_output=True, check=True)
                 self.assertEqual(result.stdout, "publication identity and busy ownership: PASS\n")

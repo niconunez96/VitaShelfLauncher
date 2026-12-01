@@ -196,11 +196,11 @@ int main(int argc,char **argv) {
         assert(library_modal==VP_LIBRARY_MODAL_SAVESTATES && state_requests==1);
         assert(last_state_operation==VP_STATE_OP_LIST && state_item.remote_id[0]);
         state_screen.ready=true; state_screen.busy=false; state_screen.local[0].exists=true;
-        handle_library_modal_input(SCE_CTRL_CROSS);
+        handle_library_modal_input(SCE_CTRL_SQUARE);
         assert(state_screen.confirm==VP_STATE_OP_PUSH && state_requests==1);
         handle_library_modal_input(SCE_CTRL_CROSS); /* Default Cancel, no request. */
         assert(state_screen.confirm==VP_STATE_OP_NONE && state_requests==1);
-        handle_library_modal_input(SCE_CTRL_CROSS);
+        handle_library_modal_input(SCE_CTRL_SQUARE);
         handle_library_modal_input(SCE_CTRL_LEFT);
         handle_library_modal_input(SCE_CTRL_CROSS);
         assert(state_requests==2 && last_state_operation==VP_STATE_OP_PUSH);
@@ -224,9 +224,14 @@ int main(int argc,char **argv) {
         handle_library_modal_input(SCE_CTRL_LTRIGGER);
         assert(state_screen.kind==VP_SYNC_SAVES && state_requests==3);
         state_screen.busy=false; state_screen.ready=true; state_screen.local[0].exists=true;
-        handle_library_modal_input(SCE_CTRL_CROSS);
+        handle_library_modal_input(SCE_CTRL_SQUARE);
         handle_library_modal_input(SCE_CTRL_LTRIGGER);
         assert(state_screen.confirm==VP_STATE_OP_PUSH && state_screen.kind==VP_SYNC_SAVES);
+        handle_library_modal_input(SCE_CTRL_CIRCLE);
+        state_screen.remote.count=1;
+        strcpy(state_screen.remote.states[0].name,"Game.sav");
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(state_screen.confirm==VP_STATE_OP_PULL && state_requests==3);
         handle_library_modal_input(SCE_CTRL_CIRCLE);
         assert(touch_navigation_pressed(800,300)==0 && state_screen.row==1);
         VpUiRect tab=vp_ui_state_tab(1);
@@ -235,6 +240,13 @@ int main(int argc,char **argv) {
         handle_library_modal_input(touch);
         assert(state_screen.kind==VP_SYNC_STATES && state_requests==4);
         assert(state_screen.generation>previous);
+        state_screen.ready=true; state_screen.busy=false; state_screen.remote.count=1;
+        strcpy(state_screen.remote.states[0].name,"Game.state");
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(state_screen.confirm==VP_STATE_OP_PULL && state_requests==4);
+        handle_library_modal_input(SCE_CTRL_RIGHT);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(state_requests==5 && last_state_operation==VP_STATE_OP_PULL);
         handle_library_modal_input(SCE_CTRL_CIRCLE);
         assert(library_modal==VP_LIBRARY_MODAL_ACTIONS);
         puts("savestate-actions: PASS");

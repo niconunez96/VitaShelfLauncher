@@ -521,7 +521,7 @@ static bool valid_json(const Response *response) {
     return *p == '\0';
 }
 
-static bool upload(bool save, const VpRommConfig *config, const char *url,
+static bool upload(bool save, bool put, const VpRommConfig *config, const char *url,
                            const char *source, const char *remote_filename,
                            const char *preview, char *response, size_t capacity,
                            char *error, size_t error_capacity) {
@@ -558,7 +558,8 @@ static bool upload(bool save, const VpRommConfig *config, const char *url,
                                    "application/octet-stream") ||
         (screenshot.stream != NULL && !add_file(mime, &screenshot, "screenshotFile",
                                                 screenshot_name, "image/png")) ||
-        curl_easy_setopt(request.curl, CURLOPT_MIMEPOST, mime) != CURLE_OK) {
+        curl_easy_setopt(request.curl, CURLOPT_MIMEPOST, mime) != CURLE_OK ||
+        (put && curl_easy_setopt(request.curl, CURLOPT_CUSTOMREQUEST, "PUT") != CURLE_OK)) {
         message(error, error_capacity, "Could not prepare savestate request");
         goto done;
     }
@@ -593,10 +594,21 @@ bool vp_states_http_upload(const VpRommConfig *config, const char *url,
                             const char *source, const char *remote_filename,
                             const char *preview, char *response, size_t capacity,
                             char *error, size_t error_capacity) {
-    return upload(false,config,url,source,remote_filename,preview,response,capacity,error,error_capacity);
+    return upload(false,false,config,url,source,remote_filename,preview,response,capacity,error,error_capacity);
 }
 bool vp_saves_http_upload(const VpRommConfig *config, const char *url,
                            const char *source, const char *remote_filename,
                            char *response, size_t capacity, char *error, size_t error_capacity) {
-    return upload(true,config,url,source,remote_filename,NULL,response,capacity,error,error_capacity);
+    return upload(true,false,config,url,source,remote_filename,NULL,response,capacity,error,error_capacity);
+}
+bool vp_states_http_update(const VpRommConfig *config, const char *url,
+                            const char *source, const char *remote_filename,
+                            const char *preview, char *response, size_t capacity,
+                            char *error, size_t error_capacity) {
+    return upload(false,true,config,url,source,remote_filename,preview,response,capacity,error,error_capacity);
+}
+bool vp_saves_http_update(const VpRommConfig *config, const char *url,
+                           const char *source, const char *remote_filename,
+                           char *response, size_t capacity, char *error, size_t error_capacity) {
+    return upload(true,true,config,url,source,remote_filename,NULL,response,capacity,error,error_capacity);
 }

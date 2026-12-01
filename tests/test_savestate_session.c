@@ -42,6 +42,22 @@ int main(void) {
     screen.remote.states[1].missing=false;
     screen.remote.states[1].emulator[0]=0;
     assert(vp_state_screen_can_pull(&screen)); /* Explicit confirmation warns unknown core. */
+    /* A compatible remote defaults the push dialog to overwrite; Left chooses a new copy. */
+    screen.row=1;
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_PUSH)==VP_STATE_OP_NONE);
+    assert(screen.confirm==VP_STATE_OP_PUSH && screen.confirm_accept && screen.push_overwrite);
+    vp_state_screen_input(&screen,VP_STATE_INPUT_LEFT);
+    assert(!screen.confirm_accept);
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_CROSS)==VP_STATE_OP_PUSH && !screen.push_overwrite);
+    vp_state_screen_input(&screen,VP_STATE_INPUT_PUSH);
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_CROSS)==VP_STATE_OP_PUSH && screen.push_overwrite);
+    /* A remote state from another core cannot be replaced in place. */
+    screen.remote_selected=0;
+    assert(!vp_state_screen_can_overwrite(&screen));
+    vp_state_screen_input(&screen,VP_STATE_INPUT_PUSH);
+    assert(screen.confirm==VP_STATE_OP_PUSH && !screen.confirm_accept);
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_CROSS)==VP_STATE_OP_NONE);
+    screen.remote_selected=1;
     screen.row=0;
     assert(vp_state_screen_input(&screen,VP_STATE_INPUT_LEFT)==VP_STATE_OP_PREVIEW);
     assert(screen.remote_selected==0);
@@ -64,6 +80,7 @@ int main(void) {
     strcpy(screen.remote.states[0].name,"Game.sav");
     strcpy(screen.remote.states[0].emulator,"other-emulator");
     assert(vp_state_screen_can_pull(&screen)); /* Save formats, not core identity. */
+    assert(vp_state_screen_can_overwrite(&screen));
     vp_state_screen_input(&screen,VP_STATE_INPUT_PULL);
     assert(screen.confirm==VP_STATE_OP_PULL && !screen.confirm_accept);
     assert(vp_state_screen_input(&screen,VP_STATE_INPUT_PREVIOUS_TAB)==VP_STATE_OP_NONE);
@@ -71,6 +88,7 @@ int main(void) {
     vp_state_screen_input(&screen,VP_STATE_INPUT_BACK);
     strcpy(screen.remote.states[0].name,"Game.zip");
     assert(!vp_state_screen_can_pull(&screen));
+    assert(!vp_state_screen_can_overwrite(&screen));
     screen.busy=true;
     assert(vp_state_screen_input(&screen,VP_STATE_INPUT_NEXT_TAB)==VP_STATE_OP_NONE);
     assert(screen.kind==VP_SYNC_SAVES);
