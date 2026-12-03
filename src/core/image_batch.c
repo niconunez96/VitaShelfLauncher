@@ -85,9 +85,11 @@ bool vp_image_batch_write(FILE *out, const char *boundary, VpImageBatchFile *fil
         size_t n, total=0;
         if (!files[i].file || !files[i].width || !files[i].height ||
             fseek(files[i].file,0,SEEK_SET)) return false;
-        if (fprintf(out,"--%s\r\nContent-Disposition: form-data; name=\"%zu\"; filename=\"image\"\r\n"
+        /* Vita newlib does not support the size_t printf modifier. The index
+         * is bounded by VP_IMAGE_BATCH_MAX, so unsigned is sufficient. */
+        if (fprintf(out,"--%s\r\nContent-Disposition: form-data; name=\"%u\"; filename=\"image\"\r\n"
                         "Content-Type: application/octet-stream\r\nX-Image-Width: %u\r\n"
-                        "X-Image-Height: %u\r\nX-Image-Mode: %s\r\n\r\n",boundary,i,
+                        "X-Image-Height: %u\r\nX-Image-Mode: %s\r\n\r\n",boundary,(unsigned)i,
                         files[i].width,files[i].height,files[i].background?"cover":"contain") < 0) return false;
         while ((n=fread(buffer,1,sizeof(buffer),files[i].file))) {
             total+=n;

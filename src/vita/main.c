@@ -1356,6 +1356,10 @@ static bool start_pending_user_job(void) {
     VpJobKind kind;
     bool busy;
     if (!pending_user_job.active) return false;
+    pthread_mutex_lock(&background_job.mutex);
+    busy = background_job.active;
+    pthread_mutex_unlock(&background_job.mutex);
+    if (busy) return false;
     kind = pending_user_job.kind;
     if (kind == VP_JOB_SYNC_COVERS) {
         if (!sync_cover_metadata(&app)) return false;
