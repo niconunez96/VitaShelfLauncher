@@ -303,6 +303,9 @@ static void sync_result_publish(VpBackgroundJob *job) {
     if ((integration == VP_INTEGRATION_ROMM && job->romm_revision != romm_connection.revision) ||
         (status.operation != VP_SYNC_CATALOG && job->integration_revision != integration_revision)) return;
     status.state = job->succeeded ? VP_SYNC_SUCCEEDED : VP_SYNC_FAILED;
+    if (!job->succeeded && status.operation == VP_SYNC_METADATA && status.total &&
+        status.processed == status.total && status.ready && status.failed)
+        status.state = VP_SYNC_PARTIAL;
     if (job->succeeded && !status.total) status.total = status.processed;
     if (status.operation == VP_SYNC_CATALOG)
         (void)snprintf(status.detail, sizeof(status.detail), vp_tr("RomM: catálogo — %s"), job->succeeded ?
@@ -313,6 +316,10 @@ static void sync_result_publish(VpBackgroundJob *job) {
             job->succeeded ? "completado" : "fallido", (unsigned)status.ready,
             (unsigned)status.missing, (unsigned)status.failed,
             job->succeeded ? "" : ". Revisa la conexión y Image Service.");
+    else if (status.state == VP_SYNC_PARTIAL)
+        (void)snprintf(status.detail, sizeof(status.detail),
+            vp_tr("RomM: metadata — completado con errores · %u/%u carátulas · %u con error"),
+            (unsigned)status.ready, (unsigned)status.total, (unsigned)status.failed);
     else
         (void)snprintf(status.detail, sizeof(status.detail), vp_tr("RomM: metadata — %s · %u/%u carátulas%s"),
             job->succeeded ? "completado" : "fallido", (unsigned)status.ready,
@@ -1597,6 +1604,11 @@ static void background_job_poll(VpApp *app) {
         vp_vita_log_sync_end(&config, sceKernelGetProcessTimeWide() - started_us,
                              (unsigned long)covers_total, (unsigned long)covers_completed,
                              (unsigned long)sync_failed);
+    if (kind == VP_JOB_SYNC_COVERS && sync_results[VP_INTEGRATION_ROMM].status.state == VP_SYNC_PARTIAL) {
+        show_notification(app, "%s", sync_results[VP_INTEGRATION_ROMM].status.detail);
+        (void)start_next_download();
+        return;
+    }
     if (!succeeded && kind != VP_JOB_DOWNLOAD_ROM) {
         show_notification(app, "%s — fallido: %.140s", sync_job_title(kind), error);
         (void)start_next_download();

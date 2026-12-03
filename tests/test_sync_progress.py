@@ -46,7 +46,7 @@ static VpUiSyncStatus status_snapshot(int integration) {
     snapshot.integration_revision = background_job.integration_revision;
     return sync_status_snapshot(&snapshot, integration);
 }
-static int requests, rename_result, removals, cleared, batches, batch_sizes[8];
+static int requests, rename_result, removals, cleared, batches, batch_sizes[8], cover_calls, fail_cover_at;
 static bool transform_ok=true, background_ok=true, save_ok=true, cached, background_rename_failed;
 static VpConnectionState connection=VP_CONNECTION_CONNECTED;
 static VpArtworkResult lookup=VP_ARTWORK_FOUND;
@@ -63,7 +63,7 @@ bool vp_cache_images(VpCacheImage *images,size_t count,const VpRommConfig *confi
     (void)config;(void)backend;bool ready=true;
     assert(count>0 && count<=6);batch_sizes[batches++]=(int)count;
     for(size_t i=0;i<count;i++) {
-        images[i].ready=images[i].background?background_ok:transform_ok;
+        images[i].ready=images[i].background?background_ok:(++cover_calls!=fail_cover_at && transform_ok);
         ready=ready && images[i].ready;
     }
     return ready;
@@ -97,7 +97,7 @@ static void run(VpJobKind kind) {
 static void setup(VpSyncOperation operation) {
     VpBackgroundJob *job=&background_job;
     job->active=true; job->covers_completed=job->covers_missing=0;
-    removals=cleared=batches=0;
+    removals=cleared=batches=cover_calls=fail_cover_at=0;
     job->romm_revision=romm_connection.revision;job->integration_revision=integration_revision;
     job->catalog.count=2;
     for (size_t i=0;i<2;i++) {
@@ -166,6 +166,15 @@ int main(void) {
     assert(status.state==VP_SYNC_FAILED && status.processed==2 && status.ready==0 && status.failed==2);
     assert(background_job.covers_completed==0);
     assert(strstr(status.detail,"RomM: metadata — fallido · 0/2 carátulas"));
+    /* A finished mixed result is neither all-success nor a fatal failure. */
+    setup(VP_SYNC_METADATA);fail_cover_at=2;
+    run(VP_JOB_SYNC_COVERS);
+    status=status_snapshot(VP_INTEGRATION_ROMM);
+    assert(status.state==VP_SYNC_PARTIAL && status.processed==2 && status.ready==1 && status.failed==1);
+    assert(strstr(status.detail,"completado con errores") && strstr(status.detail,"1/2 carátulas") && strstr(status.detail,"1 con error"));
+    /* Incomplete work must not be relabeled as completed with errors. */
+    background_job.sync.total=3;sync_result_publish(&background_job);
+    assert(status_snapshot(VP_INTEGRATION_ROMM).state==VP_SYNC_FAILED);
     setup(VP_SYNC_METADATA);rename_result=-1;
     run(VP_JOB_SYNC_COVERS);
     assert(background_job.sync.ready==0 && background_job.sync.failed==2);

@@ -54,6 +54,10 @@ static void test_sync_feedback(void) {
     assert(vp_ui_sync_percent(&status)==100);
     vp_ui_sync_text(&status,text,sizeof(text));
     assert(strstr(text,"RomM: metadata") && strstr(text,"completado") && strstr(text,"100%"));
+    status.state=VP_SYNC_PARTIAL;
+    vp_ui_sync_text(&status,text,sizeof(text));
+    assert(vp_ui_sync_percent(&status)==100);
+    assert(strstr(text,"completado con errores") && strstr(text,"100% (8/8)"));
     status.state=VP_SYNC_FAILED; status.processed=2;
     vp_ui_sync_text(&status,text,sizeof(text));
     assert(strstr(text,"RomM: metadata") && strstr(text,"fallido") && strstr(text,"25%"));
