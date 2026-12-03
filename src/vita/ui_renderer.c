@@ -576,7 +576,8 @@ static void sync_status(const VpUiFrame *f, int y) {
     char label[128], detail[VP_TEXT];
     const VpUiSyncStatus *status = &f->sync;
     unsigned int percent = vp_ui_sync_percent(status);
-    unsigned int tint = status->state == VP_SYNC_FAILED ? C(245,165,151,255) : panel_primary;
+    unsigned int tint = status->state == VP_SYNC_FAILED ? C(245,165,151,255) :
+        status->state == VP_SYNC_PARTIAL ? C(245,202,120,255) : panel_primary;
     vp_ui_sync_text(status, label, sizeof(label));
     text(f,VP_TYPE_DESCRIPTION,316,y,584,tint,label);
     round_rect(316,y+9,584,4,2,C(238,245,255,60));
