@@ -882,6 +882,10 @@ static bool artwork_batch_flush(VpArtworkBatch *batch, VpBackgroundJob *job,
                 cover_ready=false;
             }
         }
+        /* RomM backgrounds are best-effort. A published cover is sufficient for
+         * metadata success and must match the UI's caratulas count. SteamGrid
+         * still requires its artwork metadata to be saved successfully above. */
+        if (!steamgrid) ready=cover_ready;
         if (cover_ready) {
             pthread_mutex_lock(&job->mutex); job->covers_completed++; pthread_mutex_unlock(&job->mutex);
         }
