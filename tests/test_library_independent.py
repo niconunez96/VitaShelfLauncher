@@ -64,7 +64,11 @@ static int sceIoRename(const char *a,const char *b) {
     return rename(a,b);
 }
 static unsigned long long sceKernelGetProcessTimeWide(void) { return 1; }
-static void show_notification(VpApp *v,const char *s,...) { (void)v;(void)s; }
+static int notifications;
+static const char *last_notification;
+static void show_notification(VpApp *v,const char *s,...) {
+    (void)v; notifications++; last_notification=s;
+}
 static void vp_ui_audio_play(int s) { (void)s; }
 static bool save_romm_config(void) { config_saves++; return true; }
 static bool start_next_download(void) { return false; }
@@ -100,13 +104,13 @@ int main(int argc,char **argv) {
     assert(argc==2); seed(); vp_launch_config_init(&launch_config);
     if (!strcmp(argv[1],"roundtrip")) {
         app.catalog.items[0].favorite=true; app.catalog.items[1].hidden=true;
-        app.library_filters=(VpLibraryFilters){true,true}; assert(save_library_preferences(&app));
+        app.library_filters=(VpLibraryFilters){.show_hidden=true,.downloaded_only=true}; assert(save_library_preferences(&app));
         static VpCatalog fresh; fresh=app.catalog;
         fresh.items[1].hidden=false; fresh.items[1].favorite=false;
         vp_catalog_replace_providers(&app.catalog,&fresh); assert(load_library_preferences(&app));
         assert(app.catalog.items[0].favorite && app.catalog.items[1].hidden);
         assert(app.library_filters.show_hidden && app.library_filters.downloaded_only);
-        vp_library_preferences_reset(&app.catalog); assert(load_library_preferences(&app));
+        vp_library_preferences_reset(&app.catalog,&app.library_filters); assert(load_library_preferences(&app));
         assert(app.catalog.items[0].favorite && app.catalog.items[1].hidden);
         size_t ix[VP_MAX_ITEMS]; VpPlatformGroup g[VP_MAX_LIBRARY_GROUPS];
         assert(vp_catalog_library_platforms(&app.catalog,&app.library_filters,g,VP_MAX_LIBRARY_GROUPS)==2);
@@ -122,7 +126,7 @@ int main(int argc,char **argv) {
         assert(!strcmp(app.catalog.items[1].launch_target,"downloads/zelda.sfc"));
         static VpCatalog empty;
         assert(vp_catalog_library_platforms(&empty,&app.library_filters,g,VP_MAX_LIBRARY_GROUPS)==1 && g[0].count==0);
-        app.library_filters=(VpLibraryFilters){false,false};
+        app.library_filters=(VpLibraryFilters){0};
         assert(!vp_library_item_visible(&app.catalog.items[1],&app.library_filters));
         assert(vp_catalog_library_items(&app.catalog,"snes",&app.library_filters,ix,0)==0);
         puts("roundtrip: PASS");
@@ -146,6 +150,44 @@ int main(int argc,char **argv) {
         library_modal=VP_LIBRARY_MODAL_FILTERS; library_modal_row=1;
         handle_library_modal_input(SCE_CTRL_CROSS);
         printf("selected=%zu groups=%zu\n",app.selected_platform,platform_group_count);
+    } else if (!strcmp(argv[1],"platform-options")) {
+        app.library_level=VP_LEVEL_PLATFORMS; app.selected_platform=2;
+        refresh_catalog_view_cache(&app); assert(platform_group_count==3);
+        assert(!strcmp(platform_groups[app.selected_platform].platform,"snes"));
+        assert(touch_navigation_pressed(620,513)==SCE_CTRL_SQUARE);
+        shortcuts(SCE_CTRL_SQUARE); assert(library_modal==VP_LIBRARY_MODAL_PLATFORM);
+        assert(library_modal_rows()==2);
+        handle_library_modal_input(SCE_CTRL_UP); assert(library_modal_row==1);
+        handle_library_modal_input(SCE_CTRL_DOWN); assert(library_modal_row==0);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(vp_library_platform_hidden(&app.library_filters,"snes"));
+        catalog_view_cache_dirty=true; refresh_catalog_view_cache(&app);
+        printf("hidden=1 groups=%zu",platform_group_count);
+        app.library_filters.show_hidden=true; catalog_view_cache_dirty=true;
+        refresh_catalog_view_cache(&app); printf(" shown=%zu",platform_group_count);
+        app.selected_platform=2; library_modal=VP_LIBRARY_MODAL_PLATFORM; library_modal_row=0;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        printf(" restored=%d\n",vp_library_platform_hidden(&app.library_filters,"snes")?1:0);
+    } else if (!strcmp(argv[1],"platform-limit-feedback")) {
+        for (size_t i=0;i<VP_MAX_PLATFORMS;i++) {
+            char slug[32];
+            snprintf(slug,sizeof(slug),"archived%zu",i);
+            assert(vp_library_platform_set_hidden(&app.library_filters,slug));
+        }
+        VpLibraryFilters before=app.library_filters;
+        app.library_level=VP_LEVEL_PLATFORMS; app.selected_platform=2;
+        refresh_catalog_view_cache(&app);
+        assert(!strcmp(platform_groups[2].platform,"snes"));
+        shortcuts(SCE_CTRL_SQUARE);
+        assert(library_modal==VP_LIBRARY_MODAL_PLATFORM);
+        int previous=notifications;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(notifications==previous+1);
+        assert(!strcmp(last_notification,"No se pudo ocultar la plataforma: límite alcanzado"));
+        assert(library_modal==VP_LIBRARY_MODAL_PLATFORM && library_modal_row==0);
+        assert(memcmp(&app.library_filters,&before,sizeof(before))==0);
+        assert(platform_group_count==3);
+        puts("platform-limit-feedback: PASS");
     } else if (!strcmp(argv[1],"empty-actions")) {
         app.library_level=VP_LEVEL_ROMS; strcpy(app.active_platform,"snes"); app.selected_item=1;
         refresh_catalog_view_cache(&app); assert(visible_count_cache==1);
@@ -256,10 +298,13 @@ int main(int argc,char **argv) {
         printf("groups=%zu installed=%d\n",platform_group_count,app.catalog.items[1].installed);
     } else if (!strcmp(argv[1],"touch")) {
         app.active_screen=VP_SCREEN_LIBRARY;
-        assert(touch_navigation_pressed(744,513)==0);
-        assert(touch_navigation_pressed(745,492)==SCE_CTRL_SELECT);
-        assert(touch_navigation_pressed(879,533)==SCE_CTRL_SELECT);
-        assert(touch_navigation_pressed(880,513)==0);
+        assert(touch_navigation_pressed(556,513)==SCE_CTRL_TRIANGLE);
+        assert(touch_navigation_pressed(557,513)==SCE_CTRL_SQUARE);
+        assert(touch_navigation_pressed(681,492)==SCE_CTRL_SELECT);
+        assert(touch_navigation_pressed(809,533)==SCE_CTRL_SELECT);
+        assert(touch_navigation_pressed(810,513)==SCE_CTRL_CIRCLE);
+        assert(touch_navigation_pressed(905,513)==0);
+        assert(touch_navigation_pressed(620,513)==SCE_CTRL_SQUARE);
         app.library_level=VP_LEVEL_ROMS;
         assert(touch_navigation_pressed(344,513)==0);
         assert(touch_navigation_pressed(360,513)==SCE_CTRL_CROSS); /* explicit bottom-bar action */
@@ -291,7 +336,8 @@ class LibraryStateTests(unittest.TestCase):
         end = SOURCE.index("\n                if (pressed & SCE_CTRL_CIRCLE)", start)
         shortcuts = "static void shortcuts(unsigned int pressed) {\n" + SOURCE[start:end] + "\n}\n"
         functions = "\n".join(body(s) for s in (
-            "static bool item_has_savestates(", "static int library_modal_rows(", "static bool write_library_preference_line(",
+            "static bool item_has_savestates(", "static const char *library_platform_slug(",
+            "static int library_modal_rows(", "static bool write_library_preference_line(",
             "static bool save_library_preferences(", "static bool load_library_preferences(",
             "static void refresh_catalog_view_cache(", "static void close_library_modal(",
             "static size_t arcade_core_index(", "static void open_library_modal(",
@@ -341,6 +387,16 @@ class LibraryStateTests(unittest.TestCase):
     def test_filtered_platform_selection_stays_valid(self):
         selected, groups = self.run_case("selection").strip().split()
         self.assertLess(int(selected.split("=")[1]), int(groups.split("=")[1]))
+
+    def test_platform_options_hide_and_reveal_platform(self):
+        self.assertEqual(self.run_case("platform-options"), "hidden=1 groups=2 shown=3 restored=0\n")
+
+    def test_platform_capacity_reports_failure_and_preserves_preferences(self):
+        self.run_case("save")
+        path = self.directory / "library.ini"
+        before = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(self.run_case("platform-limit-feedback"), "platform-limit-feedback: PASS\n")
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), before)
 
     def test_empty_collection_cannot_edit_another_game(self):
         self.assertEqual(self.run_case("empty-actions"), "unselected-local-favorite=0\n")

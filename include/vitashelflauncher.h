@@ -84,6 +84,8 @@ typedef struct {
 typedef struct {
     bool show_hidden;
     bool downloaded_only;
+    char hidden_platforms[VP_MAX_PLATFORMS][VP_TEXT];
+    size_t hidden_platform_count;
 } VpLibraryFilters;
 
 typedef enum {
@@ -291,6 +293,9 @@ size_t vp_catalog_platform_items(const VpCatalog *catalog, const char *platform,
 size_t vp_catalog_library_items(const VpCatalog *catalog, const char *platform,
                                 const VpLibraryFilters *filters, size_t *indexes, size_t capacity);
 bool vp_library_item_visible(const VpItem *item, const VpLibraryFilters *filters);
+bool vp_library_platform_hidden(const VpLibraryFilters *filters, const char *platform);
+bool vp_library_platform_set_hidden(VpLibraryFilters *filters, const char *platform);
+bool vp_library_platform_clear_hidden(VpLibraryFilters *filters, const char *platform);
 void vp_item_toggle_favorite(VpItem *item);
 void vp_item_toggle_hidden(VpItem *item);
 void vp_item_mark_played(VpItem *item, unsigned long timestamp);

@@ -5,7 +5,7 @@
 
 typedef bool (*VpLibraryPreferenceLineFn)(const char *line, void *context);
 
-void vp_library_preferences_reset(VpCatalog *catalog);
+void vp_library_preferences_reset(VpCatalog *catalog, VpLibraryFilters *filters);
 void vp_library_item_key(const VpItem *item, const char *romm_base_url,
                          char *destination, size_t capacity);
 bool vp_library_preferences_parse_line(const char *line, VpCatalog *catalog,

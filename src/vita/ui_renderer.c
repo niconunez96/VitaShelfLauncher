@@ -930,13 +930,15 @@ static void render_library_modal(const VpUiFrame *f) {
                                   "Mostrar juego","Cerrar"};
     static const char *filters[]={"Ocultar juegos ocultos","Mostrar juegos ocultos",
                                   "Mostrar todos los juegos","Solo juegos descargados","Cerrar"};
+    static const char *platforms[]={"Ocultar plataforma","Mostrar plataforma","Cerrar"};
     const VpUiRect card=vp_ui_library_panel(f->library_modal_progress);
     const VpItem *item=f->visible_count && f->app->selected_item<f->app->catalog.count?
         &f->app->catalog.items[f->app->selected_item]:NULL;
     bool arcade=item!=NULL && vp_platform_is_arcade(item->platform);
     bool states=item && item->source==VP_SOURCE_ROMM && item->kind==VP_KIND_ROM && item->installed;
     const char *title=vp_tr(f->library_modal==VP_LIBRARY_MODAL_ACTIONS?"Acciones del juego":
-        f->library_modal==VP_LIBRARY_MODAL_CORES?"Núcleo arcade":"Filtros de biblioteca");
+        f->library_modal==VP_LIBRARY_MODAL_CORES?"Núcleo arcade":
+        f->library_modal==VP_LIBRARY_MODAL_PLATFORM?"Opciones de plataforma":"Filtros de biblioteca");
     const char *close_label=vp_tr(f->library_modal==VP_LIBRARY_MODAL_CORES?"Volver":"Cerrar");
     const unsigned int primary=C(243,247,255,255),secondary=C(185,200,226,255);
     const int hint_y=card.y+card.h-38;
@@ -947,7 +949,8 @@ static void render_library_modal(const VpUiFrame *f) {
     /* Text coordinates are baselines: leave room above the 30px title glyphs. */
     text(f,VP_TYPE_PAGE_TITLE,card.x+24,card.y+54,card.w-48,primary,title);
     rows=f->library_modal_rows>0?f->library_modal_rows:
-        f->library_modal==VP_LIBRARY_MODAL_ACTIONS?VP_LIBRARY_ACTIONS_ROWS:VP_LIBRARY_FILTERS_ROWS;
+        f->library_modal==VP_LIBRARY_MODAL_ACTIONS?VP_LIBRARY_ACTIONS_ROWS:
+        f->library_modal==VP_LIBRARY_MODAL_PLATFORM?VP_LIBRARY_PLATFORM_ROWS:VP_LIBRARY_FILTERS_ROWS;
     for (index=0;index<rows;index++) {
         VpUiRect r=f->library_modal==VP_LIBRARY_MODAL_CORES
             ? vp_ui_library_panel_core_row((size_t)index,f->library_modal_progress)
@@ -963,6 +966,14 @@ static void render_library_modal(const VpUiFrame *f) {
         } else if (f->library_modal==VP_LIBRARY_MODAL_CORES) {
             const VpArcadeCore *core=vp_arcade_core((size_t)index);
             label=core!=NULL?core->label:vp_tr("Automático");
+        } else if (f->library_modal==VP_LIBRARY_MODAL_PLATFORM) {
+            const char *platform=f->groups!=NULL && f->app->selected_platform<f->group_count
+                ? f->groups[f->app->selected_platform].platform : NULL;
+            if (index==0 && platform!=NULL &&
+                vp_library_platform_hidden(&f->app->library_filters, platform))
+                label=platforms[1];
+            else if (index==0) label=platforms[0];
+            else label=platforms[2];
         } else {
             if (index==0) label=f->app->library_filters.show_hidden?filters[0]:filters[1];
             else if (index==1) label=f->app->library_filters.downloaded_only?filters[2]:filters[3];
@@ -991,6 +1002,7 @@ static void button(int kind,int x,int y) {
 
 static void footer(const VpUiFrame *f) {
     bool roms=f->app->active_screen==VP_SCREEN_LIBRARY && f->app->library_level==VP_LEVEL_ROMS && f->visible_count;
+    bool platforms=f->app->active_screen==VP_SCREEN_LIBRARY && f->app->library_level==VP_LEVEL_PLATFORMS;
     bool downloads=f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_DOWNLOADS;
     bool connection=f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_integration_open && f->settings_integration==VP_INTEGRATION_ROMM && f->settings_section==VP_SETTINGS_INTEGRATIONS;
     const char *action=roms?vp_tr("Descargar"):vp_tr("Abrir");
@@ -1013,9 +1025,11 @@ static void footer(const VpUiFrame *f) {
         action=f->settings_field==VP_UI_APPEARANCE_MOTION_SLOT?vp_tr("Activar / Desactivar"):
                f->settings_field==VP_UI_APPEARANCE_TEXT_COLOR_SLOT?vp_tr("Cambiar color"):vp_tr("Aplicar fondo");
     if (f->app->active_screen==VP_SCREEN_SETTINGS && !f->settings_detail) action=vp_tr("Seleccionar");
-    if (roms) {
+    if (roms || platforms) {
         button(0,360,513); text(f,VP_TYPE_FOOTER,377,518,100,C(12,32,76,255),action);
-        button(3,490,513); text(f,VP_TYPE_FOOTER,507,518,62,C(12,32,76,255),"Vista");
+        if (roms) {
+            button(3,490,513); text(f,VP_TYPE_FOOTER,507,518,62,C(12,32,76,255),"Vista");
+        }
         button(2,575,513); text(f,VP_TYPE_FOOTER,592,518,104,C(12,32,76,255),"Opciones");
         select_button(f,714,513);
         text(f,VP_TYPE_FOOTER,749,518,62,C(12,32,76,255),"Filtros");

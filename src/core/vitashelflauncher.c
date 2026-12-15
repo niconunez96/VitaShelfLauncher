@@ -517,10 +517,50 @@ size_t vp_catalog_platforms(const VpCatalog *catalog, VpPlatformGroup *groups, s
     return found;
 }
 
+bool vp_library_platform_hidden(const VpLibraryFilters *filters, const char *platform) {
+    size_t index;
+    if (filters == NULL || platform == NULL || platform[0] == '\0') return false;
+    for (index = 0; index < filters->hidden_platform_count && index < VP_MAX_PLATFORMS;
+         index++) {
+        if (strcmp(filters->hidden_platforms[index], platform) == 0) return true;
+    }
+    return false;
+}
+
+bool vp_library_platform_set_hidden(VpLibraryFilters *filters, const char *platform) {
+    if (filters == NULL || platform == NULL || platform[0] == '\0') return false;
+    if (vp_library_platform_hidden(filters, platform)) return true;
+    if (filters->hidden_platform_count >= VP_MAX_PLATFORMS) return false;
+    vp_copy(filters->hidden_platforms[filters->hidden_platform_count],
+            sizeof(filters->hidden_platforms[0]), platform);
+    filters->hidden_platform_count++;
+    return true;
+}
+
+bool vp_library_platform_clear_hidden(VpLibraryFilters *filters, const char *platform) {
+    size_t index;
+    size_t cursor;
+    if (filters == NULL || platform == NULL || platform[0] == '\0') return false;
+    for (index = 0; index < filters->hidden_platform_count && index < VP_MAX_PLATFORMS;
+         index++) {
+        if (strcmp(filters->hidden_platforms[index], platform) != 0) continue;
+        for (cursor = index + 1; cursor < filters->hidden_platform_count; cursor++) {
+            vp_copy(filters->hidden_platforms[cursor - 1],
+                    sizeof(filters->hidden_platforms[0]), filters->hidden_platforms[cursor]);
+        }
+        filters->hidden_platform_count--;
+        filters->hidden_platforms[filters->hidden_platform_count][0] = '\0';
+        return true;
+    }
+    return false;
+}
+
 bool vp_library_item_visible(const VpItem *item, const VpLibraryFilters *filters) {
     if (item == NULL) return false;
     if (filters == NULL) return !item->hidden;
     if (item->hidden && !filters->show_hidden) return false;
+    if (!filters->show_hidden && vp_library_platform_hidden(filters, item->platform))
+        return false;
     if (filters->downloaded_only && !item->installed) return false;
     return true;
 }

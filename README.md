@@ -30,6 +30,14 @@ Cover taps select games but never download or launch them. Press the physical
 `X` button or tap the download/play action in the bottom bar to activate the
 selected game.
 
+### Hide platforms
+
+In the Library platform view, select a console and press **Square → Hide platform**
+(or tap **Options** in the bottom bar). Its games are also hidden from Favorites;
+no games are deleted. The choice persists across restarts.
+To restore a platform, open **Select → Show hidden games**, select the platform,
+then choose **Square → Show platform**.
+
 ### RomM connection
 
 ![RomM connection settings](docs/images/vitashelf-romm-connection.png)

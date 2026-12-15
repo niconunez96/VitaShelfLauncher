@@ -567,9 +567,11 @@ int main(void) {
     assert(!settings_detail_active);
     app.active_screen=VP_SCREEN_LIBRARY;
     app.library_level=VP_LEVEL_PLATFORMS;
-    assert(touch_navigation_pressed(775,513)==SCE_CTRL_SELECT);
-    assert(touch_navigation_pressed(850,513)==SCE_CTRL_SELECT);
+    assert(touch_navigation_pressed(714,513)==SCE_CTRL_SELECT);
+    assert(touch_navigation_pressed(760,513)==SCE_CTRL_SELECT);
+    assert(touch_navigation_pressed(620,513)==SCE_CTRL_SQUARE);
     assert(touch_navigation_pressed(366,513)==SCE_CTRL_CROSS);
+    assert(touch_navigation_pressed(850,513)==SCE_CTRL_CIRCLE);
     app.selected_platform=6; platform_group_count=12;
     vp_ui_console_motion_update(&console_motion,6,12,1000000,180);
     row=vp_ui_console_motion_tile(&console_motion,6);
@@ -644,20 +646,24 @@ int main(void) {
     def test_select_filters_from_platforms_and_roms(self):
         source = (ROOT / "src/vita/main.c").read_text()
         start = source.index("if (app.library_level != VP_LEVEL_ROMS)", source.index("int main(void)"))
-        end = source.index("\n                if ((pressed & SCE_CTRL_SQUARE)", start)
+        end = source.index("\n                if (pressed & SCE_CTRL_CIRCLE)", start)
         shortcuts = source[start:end]
         prefix = r'''
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
 #include <assert.h>
 #include <stdio.h>
-enum { SCE_CTRL_TRIANGLE=32, SCE_CTRL_SELECT=256, VP_UI_SOUND_ENTER=1 };
+enum { SCE_CTRL_TRIANGLE=32, SCE_CTRL_SQUARE=16, SCE_CTRL_SELECT=256, VP_UI_SOUND_ENTER=1 };
 static VpApp app;
 static unsigned int pressed;
 static VpLibraryModal modal;
+static size_t visible_count_cache=1;
 static int saves;
 static bool save_romm_config(void) { saves++; return true; }
 static void show_notification(VpApp *value,const char *format,...) { (void)value; (void)format; }
+static const char *library_platform_slug(void) {
+    return app.library_level==VP_LEVEL_PLATFORMS ? "snes" : NULL;
+}
 static void open_library_modal(VpLibraryModal value) { modal=value; }
 static void vp_ui_audio_play(int sound) { (void)sound; }
 static void apply_shortcuts(void) {
@@ -670,8 +676,10 @@ int main(void) {
     pressed=SCE_CTRL_SELECT; apply_shortcuts();
     assert(modal==VP_LIBRARY_MODAL_FILTERS && pressed==0);
     assert(app.library_level==VP_LEVEL_PLATFORMS && app.active_view==original && saves==0);
-    modal=VP_LIBRARY_MODAL_NONE; pressed=SCE_CTRL_TRIANGLE; apply_shortcuts();
+    modal=VP_LIBRARY_MODAL_NONE;     pressed=SCE_CTRL_TRIANGLE; apply_shortcuts();
     assert(modal==VP_LIBRARY_MODAL_NONE && app.active_view==original && saves==0);
+    pressed=SCE_CTRL_SQUARE; apply_shortcuts();
+    assert(modal==VP_LIBRARY_MODAL_PLATFORM && pressed==0);
     app.library_level=VP_LEVEL_ROMS;
     pressed=SCE_CTRL_SELECT; apply_shortcuts();
     assert(modal==VP_LIBRARY_MODAL_FILTERS && pressed==0 && saves==0);

@@ -332,10 +332,19 @@ static void check_library_controls(VpUiFrame *frame,VpApp *app,cairo_surface_t *
     frame->library_modal=VP_LIBRARY_MODAL_NONE;
     settle(frame);
     assert(strstr(frame_text,"SELECT\nFiltros\n"));
-    assert(!strstr(frame_text,"Vista\n") && !strstr(frame_text,"Opciones\n"));
+    assert(strstr(frame_text,"Opciones\n") && !strstr(frame_text,"Vista\n"));
     frame->library_modal=VP_LIBRARY_MODAL_FILTERS; frame->library_modal_progress=1.f;
     checking_panel=true; settle(frame); checking_panel=false;
     assert(strstr(frame_text,"Filtros de biblioteca\n") && strstr(frame_text,"Mostrar juegos ocultos\n"));
+    frame->library_modal=VP_LIBRARY_MODAL_PLATFORM; frame->library_modal_progress=1.f;
+    checking_panel=true; settle(frame); checking_panel=false;
+    assert(strstr(frame_text,"Opciones de plataforma\n") && strstr(frame_text,"Ocultar plataforma\n"));
+    assert(vp_library_platform_set_hidden(&app->library_filters,
+                                          frame->groups[app->selected_platform].platform));
+    settle(frame);
+    assert(strstr(frame_text,"Mostrar plataforma\n"));
+    assert(vp_library_platform_clear_hidden(&app->library_filters,
+                                            frame->groups[app->selected_platform].platform));
     frame->library_modal=VP_LIBRARY_MODAL_NONE;
     app->library_level=VP_LEVEL_ROMS;
     app->active_view=VP_VIEW_GRID; app->selected_item=0;
