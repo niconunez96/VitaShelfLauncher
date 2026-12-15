@@ -38,7 +38,7 @@ static void apply_text(VpCatalog *catalog, VpLibraryFilters *filters,
     char *cursor;
     (void)snprintf(text, sizeof(text), "%s", sink->text);
     cursor = text;
-    vp_library_preferences_reset(catalog);
+    vp_library_preferences_reset(catalog, filters);
     filters->show_hidden = false;
     filters->downloaded_only = false;
     while (*cursor != '\0') {
@@ -50,17 +50,49 @@ static void apply_text(VpCatalog *catalog, VpLibraryFilters *filters,
     }
 }
 
+static void test_platform_rejection_and_false(void) {
+    static VpCatalog catalog;
+    VpLibraryFilters filters = {0};
+    VpLibraryFilters before;
+    const char *invalid[] = {
+        "platform.77696=1", "platform.zz=1", "platform.=1",
+        "platform.776969=oops", "platform.776969=2",
+        "platform.77696900707332=1"
+    };
+    size_t index;
+
+    vp_catalog_init(&catalog);
+    assert(vp_library_platform_set_hidden(&filters, "ps2"));
+    for (index = 0; index < sizeof(invalid) / sizeof(invalid[0]); index++) {
+        before = filters;
+        assert(!vp_library_preferences_parse_line(invalid[index], &catalog, &filters,
+                                                  "https://example.test"));
+        assert(memcmp(&filters, &before, sizeof(filters)) == 0);
+    }
+    assert(vp_library_platform_set_hidden(&filters, "wii"));
+    assert(vp_library_preferences_parse_line("platform.776969=0", &catalog, &filters,
+                                            "https://example.test"));
+    assert(!vp_library_platform_hidden(&filters, "wii"));
+    assert(vp_library_platform_hidden(&filters, "ps2"));
+    before = filters;
+    assert(vp_library_preferences_parse_line("platform.776969=false", &catalog, &filters,
+                                            "https://example.test"));
+    assert(memcmp(&filters, &before, sizeof(filters)) == 0);
+}
+
 int main(void) {
     VpCatalog catalog;
     VpItem items[3];
-    VpLibraryFilters filters = {true, false};
-    VpLibraryFilters restored;
+    VpLibraryFilters filters = {0};
+    VpLibraryFilters restored = {0};
+    filters.show_hidden = true;
     PreferenceSink sink;
     char key1[VP_TEXT * 2];
     char key2[VP_TEXT * 2];
     char other[VP_TEXT * 2];
     char line[VP_TEXT * 3];
 
+    test_platform_rejection_and_false();
     vp_catalog_init(&catalog);
     items[0] = make_item("romm:12", VP_SOURCE_ROMM, true, false);
     items[1] = make_item("local:chrono", VP_SOURCE_LOCAL, false, true);
@@ -86,8 +118,18 @@ int main(void) {
     (void)snprintf(line, sizeof(line), "item.%s=2\n", key2);
     assert(strstr(sink.text, line) != NULL);
 
+    assert(vp_library_platform_set_hidden(&filters, "wii"));
+    assert(vp_library_platform_hidden(&filters, "wii"));
+    assert(!vp_library_platform_hidden(&filters, "psp"));
+    memset(&sink, 0, sizeof(sink));
+    assert(vp_library_preferences_serialize(&catalog, &filters, "https://romm.example",
+                                            append_line, &sink));
+    assert(strstr(sink.text, "platform.776969=1\n") != NULL);
+
     apply_text(&catalog, &restored, &sink, "https://romm.example");
     assert(restored.show_hidden && !restored.downloaded_only);
+    assert(vp_library_platform_hidden(&restored, "wii"));
+    assert(!vp_library_platform_hidden(&restored, "psp"));
     assert(catalog.items[0].favorite && !catalog.items[0].hidden);
     assert(!catalog.items[1].favorite && catalog.items[1].hidden);
     assert(!catalog.items[2].favorite && !catalog.items[2].hidden);

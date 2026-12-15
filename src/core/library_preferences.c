@@ -29,6 +29,31 @@ static void vp_library_hex(const char *value, char *destination, size_t capacity
     destination[used] = '\0';
 }
 
+static int vp_library_hex_value(char digit) {
+    if (digit >= '0' && digit <= '9') return digit - '0';
+    if (digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
+    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
+    return -1;
+}
+
+static bool vp_library_unhex(const char *encoded, char *destination, size_t capacity) {
+    size_t index;
+    size_t used = 0;
+    size_t length;
+    if (encoded == NULL || destination == NULL || capacity == 0) return false;
+    length = strlen(encoded);
+    if (length == 0 || length % 2U != 0U) return false;
+    for (index = 0; index < length; index += 2) {
+        int high = vp_library_hex_value(encoded[index]);
+        int low = vp_library_hex_value(encoded[index + 1]);
+        if (high < 0 || low < 0 || (high == 0 && low == 0) || used + 1 >= capacity)
+            return false;
+        destination[used++] = (char)((high << 4) | low);
+    }
+    destination[used] = '\0';
+    return true;
+}
+
 static bool vp_library_bool(const char *value, bool *destination) {
     if (value == NULL || destination == NULL) return false;
     if (strcmp(value, "1") == 0 || strcmp(value, "true") == 0) {
@@ -42,8 +67,15 @@ static bool vp_library_bool(const char *value, bool *destination) {
     return false;
 }
 
-void vp_library_preferences_reset(VpCatalog *catalog) {
+void vp_library_preferences_reset(VpCatalog *catalog, VpLibraryFilters *filters) {
     size_t index;
+    if (filters != NULL) {
+        filters->show_hidden = false;
+        filters->downloaded_only = false;
+        filters->hidden_platform_count = 0;
+        for (index = 0; index < VP_MAX_PLATFORMS; index++)
+            filters->hidden_platforms[index][0] = '\0';
+    }
     if (catalog == NULL) return;
     for (index = 0; index < catalog->count && index < VP_MAX_ITEMS; index++) {
         catalog->items[index].favorite = false;
@@ -88,6 +120,17 @@ bool vp_library_preferences_parse_line(const char *line, VpCatalog *catalog,
         return filters != NULL && vp_library_bool(equals, &filters->show_hidden);
     if (strcmp(text, "filter.downloaded") == 0)
         return filters != NULL && vp_library_bool(equals, &filters->downloaded_only);
+    if (strncmp(text, "platform.", 9) == 0) {
+        char platform[VP_TEXT];
+        bool hidden;
+        if (filters == NULL || !vp_library_bool(equals, &hidden)) return false;
+        if (!vp_library_unhex(text + 9, platform, sizeof(platform))) return false;
+        if (!hidden) {
+            (void)vp_library_platform_clear_hidden(filters, platform);
+            return true;
+        }
+        return vp_library_platform_set_hidden(filters, platform);
+    }
     if (strncmp(text, "item.", 5) != 0) return false;
     if (sscanf(equals, "%lu", &bits) != 1) return false;
     (void)snprintf(key, sizeof(key), "%s", text + 5);
@@ -115,6 +158,12 @@ bool vp_library_preferences_serialize(const VpCatalog *catalog, const VpLibraryF
     if (!write_line(line, context)) return false;
     (void)snprintf(line, sizeof(line), "filter.downloaded=%d", filters->downloaded_only ? 1 : 0);
     if (!write_line(line, context)) return false;
+    for (index = 0; index < filters->hidden_platform_count && index < VP_MAX_PLATFORMS; index++) {
+        char encoded[VP_TEXT * 2];
+        vp_library_hex(filters->hidden_platforms[index], encoded, sizeof(encoded));
+        (void)snprintf(line, sizeof(line), "platform.%s=1", encoded);
+        if (!write_line(line, context)) return false;
+    }
     for (index = 0; index < catalog->count && index < VP_MAX_ITEMS; index++) {
         const VpItem *item = &catalog->items[index];
         unsigned int bits = (item->favorite ? 1U : 0U) | (item->hidden ? 2U : 0U);

@@ -153,6 +153,7 @@ static int library_modal_rows(void) {
                    ? VP_LIBRARY_ACTIONS_ARCADE_ROWS : VP_LIBRARY_ACTIONS_ROWS)+item_has_savestates(item);
     }
     if (library_modal == VP_LIBRARY_MODAL_CORES) return (int)vp_arcade_core_count();
+    if (library_modal == VP_LIBRARY_MODAL_PLATFORM) return VP_LIBRARY_PLATFORM_ROWS;
     return VP_LIBRARY_FILTERS_ROWS;
 }
 
@@ -405,6 +406,15 @@ static size_t cover_path_cache_used;
 static char cached_artwork_id[VP_TEXT];
 static char cached_artwork_path_value[VP_PATH];
 static size_t cover_count_cache;
+
+static const char *library_platform_slug(void) {
+    const char *platform;
+    if (app.library_level != VP_LEVEL_PLATFORMS ||
+        app.selected_platform >= platform_group_count) return NULL;
+    platform = platform_groups[app.selected_platform].platform;
+    if (platform[0] == '\0' || strcmp(platform, VP_FAVORITES_PLATFORM) == 0) return NULL;
+    return platform;
+}
 
 static bool download_progress(unsigned long long downloaded, unsigned long long total, void *context);
 static void safe_id(const char *id, char *destination, size_t capacity);
@@ -757,7 +767,7 @@ static bool load_library_preferences(VpApp *value) {
         }
     }
     if (file == NULL) return save_library_preferences(value);
-    vp_library_preferences_reset(&value->catalog);
+    vp_library_preferences_reset(&value->catalog, &value->library_filters);
     while (fgets(line, sizeof(line), file) != NULL)
         (void)vp_library_preferences_parse_line(line, &value->catalog,
                                                 &value->library_filters,
@@ -3135,7 +3145,8 @@ static void handle_library_modal_input(unsigned int pressed) {
         return;
     }
     if ((library_modal == VP_LIBRARY_MODAL_ACTIONS && (pressed & SCE_CTRL_SQUARE)) ||
-        (library_modal == VP_LIBRARY_MODAL_FILTERS && (pressed & SCE_CTRL_SELECT))) {
+        (library_modal == VP_LIBRARY_MODAL_FILTERS && (pressed & SCE_CTRL_SELECT)) ||
+        (library_modal == VP_LIBRARY_MODAL_PLATFORM && (pressed & SCE_CTRL_SQUARE))) {
         close_library_modal();
         vp_ui_audio_play(VP_UI_SOUND_BACK);
         return;
@@ -3196,6 +3207,19 @@ static void handle_library_modal_input(unsigned int pressed) {
         close_library_modal();
         vp_ui_audio_play(VP_UI_SOUND_ENTER);
         return;
+    } else if (library_modal == VP_LIBRARY_MODAL_PLATFORM) {
+        const char *platform = library_platform_slug();
+        if (platform != NULL && library_modal_row == 0) {
+            if (vp_library_platform_hidden(&app.library_filters, platform))
+                vp_library_platform_clear_hidden(&app.library_filters, platform);
+            else if (!vp_library_platform_set_hidden(&app.library_filters, platform)) {
+                show_notification(&app, "No se pudo ocultar la plataforma: límite alcanzado");
+                return;
+            }
+            persist_library_preferences();
+            catalog_view_cache_dirty = true;
+            refresh_catalog_view_cache(&app);
+        }
     } else {
         if (library_modal_row == 0) app.library_filters.show_hidden = !app.library_filters.show_hidden;
         else if (library_modal_row == 1) app.library_filters.downloaded_only = !app.library_filters.downloaded_only;
@@ -3284,8 +3308,11 @@ static unsigned int touch_navigation_pressed(int x, int y) {
         refresh_catalog_view_cache(&app);
         if (app.library_level == VP_LEVEL_PLATFORMS) {
             size_t target;
-            if (y>=492 && y<534 && x>=350 && x<595) return SCE_CTRL_CROSS;
-            if (y>=492 && y<534 && x>=745 && x<880) return SCE_CTRL_SELECT;
+            if (y>=492 && y<534 && x>=345 && x<475) return SCE_CTRL_CROSS;
+            if (y>=492 && y<534 && x>=475 && x<557) return SCE_CTRL_TRIANGLE;
+            if (y>=492 && y<534 && x>=557 && x<681) return SCE_CTRL_SQUARE;
+            if (y>=492 && y<534 && x>=681 && x<810) return SCE_CTRL_SELECT;
+            if (y>=492 && y<534 && x>=810 && x<905) return SCE_CTRL_CIRCLE;
             slot = vp_ui_touch_platform(x, y);
             if (slot < 0) return 0;
             target = (size_t)slot;
@@ -3756,11 +3783,18 @@ int main(void) {
                     pressed = 0;
                     vp_ui_audio_play(VP_UI_SOUND_ENTER);
                 }
-                if ((pressed & SCE_CTRL_SQUARE) && app.library_level == VP_LEVEL_ROMS &&
-                    visible_count_cache > 0 && app.selected_item < app.catalog.count) {
-                    open_library_modal(VP_LIBRARY_MODAL_ACTIONS);
-                    pressed = 0;
-                    vp_ui_audio_play(VP_UI_SOUND_ENTER);
+                if (pressed & SCE_CTRL_SQUARE) {
+                    if (app.library_level == VP_LEVEL_PLATFORMS) {
+                        if (library_platform_slug() != NULL) {
+                            open_library_modal(VP_LIBRARY_MODAL_PLATFORM);
+                            pressed = 0;
+                            vp_ui_audio_play(VP_UI_SOUND_ENTER);
+                        }
+                    } else if (visible_count_cache > 0 && app.selected_item < app.catalog.count) {
+                        open_library_modal(VP_LIBRARY_MODAL_ACTIONS);
+                        pressed = 0;
+                        vp_ui_audio_play(VP_UI_SOUND_ENTER);
+                    }
                 }
                 if (pressed & SCE_CTRL_CIRCLE) {
                     vp_app_back(&app);

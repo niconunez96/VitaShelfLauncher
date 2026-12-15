@@ -477,6 +477,26 @@ static void test_library_filters(void) {
                                     visible, VP_MAX_ITEMS) == 1);
     assert(strcmp(app.catalog.items[visible[0]].title, "Zelda") == 0);
 
+    assert(vp_library_platform_set_hidden(&app.library_filters, "gba"));
+    assert(vp_library_platform_set_hidden(&app.library_filters, "nds"));
+    assert(vp_library_platform_hidden(&app.library_filters, "gba"));
+    assert(!vp_library_platform_hidden(&app.library_filters, "snes"));
+    assert(vp_catalog_library_platforms(&app.catalog, &app.library_filters,
+                                        groups, VP_MAX_LIBRARY_GROUPS) == 3);
+    assert(strcmp(groups[0].platform, VP_FAVORITES_PLATFORM) == 0);
+    assert(groups[0].count == 1);
+    assert(strcmp(groups[1].platform, "psp") == 0);
+    assert(strcmp(groups[2].platform, "snes") == 0);
+    assert(vp_catalog_library_items(&app.catalog, "gba", &app.library_filters,
+                                    visible, VP_MAX_ITEMS) == 0);
+    assert(vp_catalog_library_items(&app.catalog, "nds", &app.library_filters,
+                                    visible, VP_MAX_ITEMS) == 0);
+    app.library_filters.show_hidden = true;
+    assert(vp_catalog_library_items(&app.catalog, "gba", &app.library_filters,
+                                    visible, VP_MAX_ITEMS) == 1);
+    assert(strcmp(app.catalog.items[visible[0]].title, "Hidden Secret") == 0);
+    app.library_filters.show_hidden = false;
+
     app.library_filters.show_hidden = true;
     assert(vp_catalog_library_platforms(&app.catalog, &app.library_filters,
                                         groups, VP_MAX_LIBRARY_GROUPS) == 5);
