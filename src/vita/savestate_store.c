@@ -224,7 +224,8 @@ static bool paths(bool save,const VpItem *item,const VpLaunchConfig *config,cons
     for (i=0;i<(save?1:VP_STATE_SLOTS);i++) {
         int written;
         if (!i) written=snprintf(file,sizeof(file),"%s.%s",stem,save?"srm":"state");
-        else written=snprintf(file,sizeof(file),"%s.state%zu",stem,i);
+        /* The target formatter can emit literal "zu" for %zu, aliasing slots. */
+        else written=snprintf(file,sizeof(file),"%s.state%u",stem,(unsigned)i);
         if (written<0 || (size_t)written>=sizeof(file) || !join(result.slot[i],sizeof(result.slot[i]),directory,file) || !no_links(result.slot[i]))
             return fail(out,error,cap,"Savestate slot path is too long, unsafe or inaccessible.");
     }
