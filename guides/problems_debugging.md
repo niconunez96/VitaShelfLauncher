@@ -14,6 +14,18 @@ Start with the symptom below. Detailed TLS capture is optional and should be ena
 | 3DS or Dreamcast will not launch | Install the correct launcher and use a supported single-file ROM. [Game preparation](initialize_games.md). |
 | A title is missing | Check hidden/downloaded-only filters. The library has a 256-entry limit; installed Vita titles take priority. |
 
+## A downloaded state appears in several slots
+
+Slots 0–3 use separate files: `<game>.state`, `<game>.state1`,
+`<game>.state2`, and `<game>.state3`, with matching `.png` previews.
+Affected older builds can create `<game>.statezu`, causing slots 1–3 to refer
+to the same file instead of separate states.
+
+Use a build containing the slot filename fix. Existing `.statezu` files and
+their previews are left untouched, not migrated automatically. Back them up
+before making manual changes; if the desired copy is still on RomM, download
+it into the intended slot again after updating.
+
 ## Read the connection log
 
 Run **Test connection**, then open `ux0:data/vitashelflauncher/network.log` in VitaShell. Logging needs writable storage and a build containing these diagnostics.

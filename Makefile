@@ -9,11 +9,13 @@ test: $(TEST) test-image-batch test-i18n test-preferences test-integrations test
 	$(TEST)
 
 .PHONY: test-savestates
-test-savestates: build/test_savestates build/test_savestate_store build/test_savestate_session build/test_savestate_sync build/test_savestate_ui
+test-savestates: build/test_savestates build/test_savestate_store build/test_savestate_store_limited build/test_savestate_session build/test_savestate_sync build/test_savestate_sync_limited build/test_savestate_ui
 	build/test_savestates
 	build/test_savestate_store
+	build/test_savestate_store_limited
 	build/test_savestate_session
 	build/test_savestate_sync
+	build/test_savestate_sync_limited
 	build/test_savestate_ui
 	python3 tests/test_savestate_http.py
 	python3 tests/test_savestate_publication.py
@@ -27,6 +29,10 @@ build/test_savestate_store: src/core/vitashelflauncher.c src/core/savestates.c s
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_store.c tests/test_savestate_store.c -o $@
 
+build/test_savestate_store_limited: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_store.c tests/test_savestate_store.c tests/savestate_snprintf_stub.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita -Dsnprintf=vp_test_snprintf $^ -o $@
+
 build/test_savestate_session: src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c src/vita/savestate_sync.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc/vita src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c -o $@
@@ -34,6 +40,10 @@ build/test_savestate_session: src/core/savestates.c src/vita/savestate_session.c
 build/test_savestate_sync: src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c -o $@
+
+build/test_savestate_sync_limited: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c tests/savestate_snprintf_stub.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita -Dsnprintf=vp_test_snprintf $^ -o $@
 
 build/test_savestate_ui: src/vita/ui_presentation.c src/core/i18n.c tests/test_savestate_ui.c
 	@mkdir -p build

@@ -151,6 +151,86 @@ int main(void) {
     assert(!vp_state_task_run(task,&config,&item));
     assert(vp_state_paths(&item,&task->launches,root,&task->paths,error,sizeof(error)));
     assert(!remove(task->paths.slot[0]));
+    /* Preserve populated siblings while pulling slot 1, including a fresh task. */
+    {
+        const char *old[]={"slot zero","unused","slot two","slot three"};
+        VpStateTask *reopened=calloc(1,sizeof(*reopened));
+        char image[VP_STATE_PATH]; unsigned char actual[sizeof(preview_png)];
+        assert(reopened);
+        metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"remote.state\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"gpsp\"}]";
+        for (size_t i=0;i<VP_STATE_SLOTS;i++) if (i!=1) {
+            put(task->paths.slot[i],old[i]);
+            assert(snprintf(image,sizeof(image),"%s.png",task->paths.slot[i])<(int)sizeof(image));
+            put(image,old[i]);
+        }
+        put("states/Game.statezu","legacy state");
+        put("states/Game.statezu.png","legacy image");
+        task->operation=VP_STATE_OP_LIST;
+        assert(vp_state_task_run(task,&config,&item));
+        assert(!task->local[1].exists && !task->local[1].preview[0]);
+        task->selected=task->remote.states[0];
+        strcpy(task->selected.screenshot_id,"5");
+        task->slot=1; task->operation=VP_STATE_OP_PULL;
+        assert(vp_state_task_run(task,&config,&item));
+        assert(vp_state_task_commit(task)); vp_state_task_discard(task);
+        vp_launch_config_init(&reopened->launches);
+        strcpy(reopened->retroarch_root,root);
+        reopened->operation=VP_STATE_OP_LIST;
+        assert(vp_state_task_run(reopened,&config,&item));
+        for (size_t i=0;i<VP_STATE_SLOTS;i++) {
+            assert(reopened->local[i].exists && reopened->local[i].preview[0]);
+            expect(reopened->paths.slot[i],i==1?"remote bytes":old[i]);
+            assert(snprintf(image,sizeof(image),"%s.png",reopened->paths.slot[i])<(int)sizeof(image));
+            assert(!strcmp(reopened->local[i].preview,image));
+            if (i==1) {
+                FILE *f=fopen(image,"rb"); assert(f);
+                assert(fread(actual,1,sizeof(actual),f)==sizeof(actual));
+                assert(fgetc(f)==EOF && !fclose(f));
+                assert(!memcmp(actual,preview_png,sizeof(actual)));
+            } else expect(image,old[i]);
+            assert(!remove(image)); assert(!remove(reopened->paths.slot[i]));
+        }
+        expect("states/Game.statezu","legacy state");
+        expect("states/Game.statezu.png","legacy image");
+        assert(!remove("states/Game.statezu"));
+        assert(!remove("states/Game.statezu.png")); free(reopened);
+    }
+    /* Download each slot independently, then rescan as reopening the modal does.
+     * A malformed legacy file must not count as any slot or be modified. */
+    put("states/Game.statezu","legacy bytes");
+    put("states/Game.statezu.png","legacy preview");
+    metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"remote.state\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"gpsp\"}]";
+    for (size_t slot=0;slot<VP_STATE_SLOTS;slot++) {
+        char preview[VP_STATE_PATH];
+        task->operation=VP_STATE_OP_LIST;
+        assert(vp_state_task_run(task,&config,&item));
+        for (size_t i=0;i<VP_STATE_SLOTS;i++) assert(!task->local[i].exists);
+        task->selected=task->remote.states[0]; task->slot=slot;
+        strcpy(task->selected.screenshot_id,"5");
+        task->operation=VP_STATE_OP_PULL;
+        assert(vp_state_task_run(task,&config,&item) && vp_state_task_commit(task));
+        vp_state_task_discard(task);
+        for (size_t refresh=0;refresh<2;refresh++) {
+            for (size_t i=0;i<VP_STATE_SLOTS;i++) {
+                assert(task->local[i].exists==(i==slot));
+                if (i==slot) {
+                    expect(task->paths.slot[i],"remote bytes");
+                    assert(snprintf(preview,sizeof(preview),"%s.png",task->paths.slot[i])<(int)sizeof(preview));
+                    assert(!strcmp(task->local[i].preview,preview));
+                } else {
+                    assert(access(task->paths.slot[i],F_OK)!=0);
+                    assert(!task->local[i].preview[0]);
+                }
+            }
+            task->operation=VP_STATE_OP_LIST;
+            assert(vp_state_task_run(task,&config,&item));
+        }
+        expect("states/Game.statezu","legacy bytes");
+        expect("states/Game.statezu.png","legacy preview");
+        assert(!remove(task->paths.slot[slot])); assert(!remove(preview));
+    }
+    assert(!remove("states/Game.statezu")); assert(!remove("states/Game.statezu.png"));
+    task->slot=0;
     save_mode=true; task->kind=VP_SYNC_SAVES;
     metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"Game.sav\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"mGBA\"}]";
     task->operation=VP_STATE_OP_LIST;
