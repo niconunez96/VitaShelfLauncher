@@ -46,16 +46,16 @@ static VpUiSyncStatus status_snapshot(int integration) {
     snapshot.integration_revision = background_job.integration_revision;
     return sync_status_snapshot(&snapshot, integration);
 }
-static int requests, rename_result, removals, cleared, batches, batch_sizes[8];
-static bool transform_ok=true, background_ok=true, save_ok=true, cached;
+static int requests, rename_result, removals, cleared, batches, batch_sizes[8], cover_calls, fail_cover_at;
+static bool transform_ok=true, background_ok=true, save_ok=true, cached, background_rename_failed;
 static VpConnectionState connection=VP_CONNECTION_CONNECTED;
 static VpArtworkResult lookup=VP_ARTWORK_FOUND;
 static void safe_id(const char *id,char *dest,size_t n) {snprintf(dest,n,"%s",id);}
 static void cover_path_for(const char *id,char *out,size_t n) {snprintf(out,n,"%s.png",id);}
-static void artwork_path_for(const char *id,char *out,size_t n) {cover_path_for(id,out,n);}
+static void artwork_path_for(const char *id,char *out,size_t n) {snprintf(out,n,"bg-%s.png",id);}
 static bool cached_cover_valid(const char *path) {(void)path;return cached;}
 static int sceIoRemove(const char *path) {(void)path;removals++;return 0;}
-static int sceIoRename(const char *a,const char *b) {(void)a;(void)b;return rename_result;}
+static int sceIoRename(const char *a,const char *b) {(void)a;return background_rename_failed && !strncmp(b,"bg-",3)?-1:rename_result;}
 void vp_vita_transform_images(VpImageTransform *images,size_t count,const char *service,void *context) {
     (void)images;(void)count;(void)service;(void)context;
 }
@@ -63,7 +63,7 @@ bool vp_cache_images(VpCacheImage *images,size_t count,const VpRommConfig *confi
     (void)config;(void)backend;bool ready=true;
     assert(count>0 && count<=6);batch_sizes[batches++]=(int)count;
     for(size_t i=0;i<count;i++) {
-        images[i].ready=images[i].background?background_ok:transform_ok;
+        images[i].ready=images[i].background?background_ok:(++cover_calls!=fail_cover_at && transform_ok);
         ready=ready && images[i].ready;
     }
     return ready;
@@ -97,7 +97,7 @@ static void run(VpJobKind kind) {
 static void setup(VpSyncOperation operation) {
     VpBackgroundJob *job=&background_job;
     job->active=true; job->covers_completed=job->covers_missing=0;
-    removals=cleared=batches=0;
+    removals=cleared=batches=cover_calls=fail_cover_at=0;
     job->romm_revision=romm_connection.revision;job->integration_revision=integration_revision;
     job->catalog.count=2;
     for (size_t i=0;i<2;i++) {
@@ -108,7 +108,7 @@ static void setup(VpSyncOperation operation) {
         strcpy(item->cover_url,"cover");strcpy(item->remote_id,"123");
     }
     job->sync=(VpUiSyncStatus){.state=VP_SYNC_RUNNING,.operation=operation,.total=2};
-    transform_ok=background_ok=save_ok=true;cached=false;rename_result=0;requests=0;
+    transform_ok=background_ok=save_ok=true;cached=background_rename_failed=false;rename_result=0;requests=0;
     lookup=VP_ARTWORK_FOUND;connection=VP_CONNECTION_CONNECTED;
 }
 int main(void) {
@@ -150,8 +150,31 @@ int main(void) {
     setup(VP_SYNC_METADATA);strcpy(background_job.catalog.items[0].background_url,"background");background_ok=false;
     run(VP_JOB_SYNC_COVERS);
     status=status_snapshot( VP_INTEGRATION_ROMM);
-    assert(status.state==VP_SYNC_FAILED && status.processed==2 && status.ready==1 && status.failed==1);
-    assert(strstr(status.detail,"RomM: metadata — fallido"));
+    assert(status.state==VP_SYNC_SUCCEEDED && status.processed==2 && status.ready==2 && status.failed==0);
+    assert(background_job.covers_completed==2);
+    assert(strstr(status.detail,"RomM: metadata — completado · 2/2 carátulas"));
+    /* Failure to publish an optional background is also non-fatal. */
+    setup(VP_SYNC_METADATA);strcpy(background_job.catalog.items[0].background_url,"background");background_rename_failed=true;
+    run(VP_JOB_SYNC_COVERS);
+    status=status_snapshot(VP_INTEGRATION_ROMM);
+    assert(status.state==VP_SYNC_SUCCEEDED && status.ready==2 && status.failed==0);
+    assert(background_job.covers_completed==2);
+    /* Optional artwork cannot hide a failed required cover either. */
+    setup(VP_SYNC_METADATA);strcpy(background_job.catalog.items[0].background_url,"background");transform_ok=false;
+    run(VP_JOB_SYNC_COVERS);
+    status=status_snapshot(VP_INTEGRATION_ROMM);
+    assert(status.state==VP_SYNC_FAILED && status.processed==2 && status.ready==0 && status.failed==2);
+    assert(background_job.covers_completed==0);
+    assert(strstr(status.detail,"RomM: metadata — fallido · 0/2 carátulas"));
+    /* A finished mixed result is neither all-success nor a fatal failure. */
+    setup(VP_SYNC_METADATA);fail_cover_at=2;
+    run(VP_JOB_SYNC_COVERS);
+    status=status_snapshot(VP_INTEGRATION_ROMM);
+    assert(status.state==VP_SYNC_PARTIAL && status.processed==2 && status.ready==1 && status.failed==1);
+    assert(strstr(status.detail,"completado con errores") && strstr(status.detail,"1/2 carátulas") && strstr(status.detail,"1 con error"));
+    /* Incomplete work must not be relabeled as completed with errors. */
+    background_job.sync.total=3;sync_result_publish(&background_job);
+    assert(status_snapshot(VP_INTEGRATION_ROMM).state==VP_SYNC_FAILED);
     setup(VP_SYNC_METADATA);rename_result=-1;
     run(VP_JOB_SYNC_COVERS);
     assert(background_job.sync.ready==0 && background_job.sync.failed==2);

@@ -11,7 +11,7 @@
 unsigned int vp_ui_sync_percent(const VpUiSyncStatus *status) {
     size_t processed;
     unsigned int percent;
-    if (status->state == VP_SYNC_SUCCEEDED) return 100;
+    if (status->state == VP_SYNC_SUCCEEDED || status->state == VP_SYNC_PARTIAL) return 100;
     if (!status->total) return 0;
     processed = status->processed < status->total ? status->processed : status->total;
     percent = (unsigned int)(100.0 * processed / status->total);
@@ -24,6 +24,7 @@ void vp_ui_sync_text(const VpUiSyncStatus *status, char *text, size_t capacity) 
         status->operation == VP_SYNC_METADATA ? "RomM: metadata" :
         status->operation == VP_SYNC_STEAMGRID ? "SteamGridDB: carátulas" : "Sincronización");
     const char *state = vp_tr(status->state == VP_SYNC_SUCCEEDED ? "completado." :
+        status->state == VP_SYNC_PARTIAL ? "completado con errores" :
         status->state == VP_SYNC_FAILED ? "fallido." :
         status->stage == VP_SYNC_WAITING ? "En espera" :
         status->stage == VP_SYNC_CHECKING ? "Comprobando" :

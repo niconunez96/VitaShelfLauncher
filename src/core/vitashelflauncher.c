@@ -1481,10 +1481,10 @@ static bool vp_import_items(VpCatalog *catalog, const char *json, VpSource sourc
         (void)vp_json_value(cursor, end, "fs_name", item.fs_name, sizeof(item.fs_name));
         item.multi_file = vp_json_flag(cursor, end, "has_multiple_files");
         vp_resolve_romm_download(&item);
-        if (!vp_json_value(cursor, end, "path_cover_small", item.cover_url, sizeof(item.cover_url)) &&
-            !vp_json_value(cursor, end, "path_cover_large", item.cover_url, sizeof(item.cover_url)) &&
-            !vp_json_value(cursor, end, "cover_url", item.cover_url, sizeof(item.cover_url))) {
-            (void)vp_json_value(cursor, end, "url_cover", item.cover_url, sizeof(item.cover_url));
+        if (!vp_json_value(cursor, end, "url_cover", item.cover_url, sizeof(item.cover_url)) &&
+            !vp_json_value(cursor, end, "cover_url", item.cover_url, sizeof(item.cover_url)) &&
+            !vp_json_value(cursor, end, "path_cover_small", item.cover_url, sizeof(item.cover_url))) {
+            (void)vp_json_value(cursor, end, "path_cover_large", item.cover_url, sizeof(item.cover_url));
         }
         if (source==VP_SOURCE_ROMM) {
             vp_romm_artwork(cursor,end,&item);
@@ -1780,10 +1780,10 @@ static bool vp_romm_import_page(VpCatalog *catalog, const char *json, size_t *it
         (void)vp_json_value(cursor, object_end, "fs_name", item.fs_name, sizeof(item.fs_name));
         item.multi_file = vp_json_flag(cursor, object_end, "has_multiple_files");
         vp_resolve_romm_download(&item);
-        if (!vp_json_value(cursor, object_end, "path_cover_small", item.cover_url, sizeof(item.cover_url)) &&
-            !vp_json_value(cursor, object_end, "path_cover_large", item.cover_url, sizeof(item.cover_url)) &&
-            !vp_json_value(cursor, object_end, "cover_url", item.cover_url, sizeof(item.cover_url)))
-            (void)vp_json_value(cursor, object_end, "url_cover", item.cover_url, sizeof(item.cover_url));
+        if (!vp_json_value(cursor, object_end, "url_cover", item.cover_url, sizeof(item.cover_url)) &&
+            !vp_json_value(cursor, object_end, "cover_url", item.cover_url, sizeof(item.cover_url)) &&
+            !vp_json_value(cursor, object_end, "path_cover_small", item.cover_url, sizeof(item.cover_url)))
+            (void)vp_json_value(cursor, object_end, "path_cover_large", item.cover_url, sizeof(item.cover_url));
         vp_romm_artwork(cursor,object_end,&item);
         vp_romm_metadata(cursor,object_end,&item);
         if (vp_catalog_add(catalog, &item) != NULL) imported++;

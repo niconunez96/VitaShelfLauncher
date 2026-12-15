@@ -42,6 +42,7 @@ typedef struct {
     pthread_mutex_t mutex; VpUiSyncStatus sync; bool succeeded;
 } Job;
 static Job storage={.mutex=PTHREAD_MUTEX_INITIALIZER};
+static struct { VpUiSyncStatus status; } sync_results[VP_INTEGRATION_COUNT];
 #define background_job storage
 static void sync_progress(size_t n,size_t total,void *context) {(void)n;(void)total;(void)context;}
 static void sync_result_publish(Job *job) {(void)job;}
@@ -135,6 +136,10 @@ int main(void) {
     catalog_status=200;cache_ok=false;
     run(VP_JOB_SYNC_PROVIDERS,romm_connection.revision);
     assert(strstr(application.notice,"RomM: catálogo — fallido"));
+    sync_results[VP_INTEGRATION_ROMM].status.state=VP_SYNC_PARTIAL;
+    strcpy(sync_results[VP_INTEGRATION_ROMM].status.detail,"completado con errores: 94/96");
+    run(VP_JOB_SYNC_COVERS,romm_connection.revision);
+    assert(!strcmp(application.notice,"completado con errores: 94/96"));
     puts("RomM worker rejection, persistence and stale-result probes: PASS");
     return 0;
 }

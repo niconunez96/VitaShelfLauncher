@@ -53,6 +53,7 @@ bool vp_state_task_commit(VpStateTask *t) {(void)t;promotions++;return true;}
 void vp_state_task_discard(VpStateTask *t) {(void)t;}
 '''
 STUBS = r'''
+static struct { VpUiSyncStatus status; } sync_results[VP_INTEGRATION_COUNT];
 static void sync_result_publish(VpBackgroundJob *j) {(void)j;}
 static void *background_job_run(void *p) {(void)p;return NULL;}
 static int fake_create(pthread_t *t,const pthread_attr_t *a,void *(*r)(void *),void *p) {

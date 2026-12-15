@@ -178,6 +178,18 @@ int main(void) {
     assert(start_next_download());
     assert(launches==6 && background_job.kind==VP_JOB_DOWNLOAD_ROM);
     assert(download_queue.entries[0].state==VP_DOWNLOAD_DOWNLOADING);
+    /* Metadata must stay queued across busy render-loop retries. */
+    background_job.active=true;background_job.kind=VP_JOB_SCAN_LOCAL;
+    assert(sync_cover_metadata(&app));
+    assert(pending_user_job.active && pending_user_job.kind==VP_JOB_SYNC_COVERS);
+    assert(!start_pending_user_job());
+    assert(pending_user_job.active && launches==6);
+    assert(!start_pending_user_job());
+    assert(pending_user_job.active && launches==6);
+    background_job.active=false;
+    assert(start_pending_user_job());
+    assert(!pending_user_job.active && launches==7);
+    assert(background_job.active && background_job.kind==VP_JOB_SYNC_COVERS);
     puts("RomM pairing: busy queue, priority, code snapshot, duplicate, stale, thread failure and honest check queue: PASS");
 }
 '''

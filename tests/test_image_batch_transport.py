@@ -67,6 +67,13 @@ int main(void) {
                            cwd=ROOT, input=code, text=True, check=True)
             subprocess.run([str(binary)], cwd=tmp, check=True)
 
+    def test_vita_multipart_uses_supported_integer_formats(self):
+        source = (ROOT / "src/core/image_batch.c").read_text()
+        writer = body(source, "bool vp_image_batch_write(")
+        # Vita newlib's printf emits literal "zu" and misreads later arguments.
+        self.assertNotIn("%zu", writer)
+        self.assertIn('boundary,(unsigned)i,', writer)
+
     def test_portable_framing(self):
         with tempfile.TemporaryDirectory(prefix="vitashelf-framing-") as tmp:
             binary = Path(tmp) / "framing"

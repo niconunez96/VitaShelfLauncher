@@ -263,6 +263,8 @@ static const VpTranslation translations[] = {
     /* Progress details */
     {"RomM: catálogo — %s", "RomM: catalog — %s"},
     {"completado.", "completed."},
+    {"completado con errores", "completed with errors"},
+    {"RomM: metadata — completado con errores · %u/%u carátulas · %u con error", "RomM: metadata — completed with errors · %u/%u covers · %u with errors"},
     {"fallido. Revisa RomM y la red.", "failed. Check RomM and your network."},
     {"SteamGridDB: carátulas — %s · %u listas · %u sin coincidencia · %u fallidas%s", "SteamGridDB: artwork — %s · %u lists · %u unmatched · %u failed%s"},
     {"RomM: metadata — %s · %u/%u carátulas%s", "RomM: metadata — %s · %u/%u covers%s"},

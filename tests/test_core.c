@@ -143,6 +143,25 @@ static void test_romm_connection(void) {
     assert(vp_romm_pair_code_enabled(connection.state));
 }
 
+static void test_romm_cover_priority_across_import_paths(void) {
+    static VpCatalog direct, paged;
+    const char *payload = "{\"total\":1,\"items\":[{\"id\":7,\"name\":\"Cover priority\","
+        "\"path_cover_small\":\"/missing/small.png\","
+        "\"path_cover_large\":\"/missing/large.png\","
+        "\"cover_url\":\"https://provider.example/legacy.jpg\","
+        "\"url_cover\":\"https://provider.example/cover.jpg\"}]}";
+    VpRommConfig config = {.base_url = "https://example.test", .token = "fixture"};
+    FetchLog log = {.payload = payload};
+    VpFetchBackend backend = {fake_fetch, &log};
+    vp_catalog_init(&direct);
+    vp_catalog_init(&paged);
+    assert(vp_romm_import(&direct, strchr(payload, '[')));
+    assert(vp_romm_sync(&paged, &config, backend));
+    assert(direct.count == 1 && paged.count == 1);
+    assert(strcmp(direct.items[0].cover_url, "https://provider.example/cover.jpg") == 0);
+    assert(strcmp(paged.items[0].cover_url, direct.items[0].cover_url) == 0);
+}
+
 static void test_romm_tooltip_metadata(void) {
     static VpCatalog direct, paged;
     const char *payload = "{\"total\":1,\"items\":[{\"id\":987,\"name\":\"Metadata game\","
@@ -529,7 +548,7 @@ static void test_romm_metadata(void) {
     assert(item != NULL);
     assert(strcmp(item->platform_display, "Nintendo DS") == 0);
     assert(strcmp(item->description, "A sci-fi adventure") == 0);
-    assert(strcmp(item->cover_url, "/assets/romm/resources/roms/7/7/cover/small.png") == 0);
+    assert(strcmp(item->cover_url, "https://provider.example/cover.jpg") == 0);
 }
 
 static void test_romm_null_json_values(void) {
@@ -1364,6 +1383,7 @@ int main(void) {
     test_library_navigation();
     test_library_filters();
     test_romm_metadata();
+    test_romm_cover_priority_across_import_paths();
     test_romm_tooltip_metadata();
     test_romm_null_json_values();
     test_romm_quoted_null_strings_kept();
