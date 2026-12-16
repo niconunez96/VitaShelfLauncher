@@ -1,4 +1,4 @@
-"""Validate the bundled Blueglass inventory and native PNG contracts."""
+"""Validate bundled artwork inventories and native PNG contracts."""
 import hashlib
 import json
 import re
@@ -11,6 +11,21 @@ ASSETS = ROOT / "assets/blueglass"
 
 
 class ArtworkInventoryTests(unittest.TestCase):
+    def test_application_icon_is_vita_ready_and_packaged_for_livearea(self):
+        icon = ROOT / "assets/livearea/icon0.png"
+        data = icon.read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (128, 128))
+        self.assertEqual(data[24:29], bytes((8, 3, 0, 0, 0)))
+        self.assertIn(b"PLTE", data)
+        self.assertIn(b"tRNS", data)
+        cmake = (ROOT / "CMakeLists.txt").read_text()
+        packaging = cmake[cmake.index("vita_create_vpk("):]
+        self.assertRegex(packaging,
+                         r"\$\{CMAKE_CURRENT_SOURCE_DIR\}/assets/livearea/icon0\.png\s+"
+                         r"sce_sys/icon0\.png(?:\s|\))")
+        self.assertNotIn("assets/livearea/sources/", packaging)
+
     def test_every_console_has_a_tightly_fitted_header_logo(self):
         cmake = (ROOT / "CMakeLists.txt").read_text()
         platforms = re.search(r"set\(VP_BLUEGLASS_LOGOS\s+(.*?)\)",cmake,re.S).group(1).split()
