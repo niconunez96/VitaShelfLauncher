@@ -27,7 +27,8 @@ message naming both variables. `GET /health` and `GET /` stay public in both mod
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `IMAGE_PROXY_ADDR` | Listen address | `:8090` |
+| `ENCORE_LISTEN_ADDR` | Encore-assigned listen address; takes precedence over `IMAGE_PROXY_ADDR` | unset outside Encore |
+| `IMAGE_PROXY_ADDR` | Standalone listen address when `ENCORE_LISTEN_ADDR` is empty | `:8090` |
 | `IMAGE_PROXY_KEY` | Raw HMAC key used to verify proofs; secret, never sent to clients | empty (local mode) |
 | `IMAGE_PROXY_KEY_ID` | Public identifier accepted by `/v1/session` | empty (local mode) |
 
@@ -139,6 +140,83 @@ go run .
 `GET /health` returns `200 OK` with `ok` and is intended for container health checks.
 `GET /` returns `200 OK` with `imageproxy is running`, which is useful for checking the
 public Dokploy domain before configuring VitaShelf Launcher.
+
+## Run and deploy with Encore
+
+The repository root is an Encore v2 app. Only `services/imageproxy` is registered
+as a service; `gateway/encore.gateway.json` declares its public `api` gateway.
+The existing HTTP paths, Go module, Docker deployment, and Vita build are retained.
+No database or other managed resource is needed for image transformation.
+
+From the **repository root**, with Encore v2 on `PATH`:
+
+```sh
+encore check 'curl /health -i; curl / -i'
+encore test --redact
+encore run --redact
+```
+
+Use the gateway URL printed by `encore run` (normally
+`http://api.localhost:4000`). `/health` must return HTTP `200` and `ok`;
+`/` must return HTTP `200` and `imageproxy is running`.
+Run `encore dashboard` to open the local request explorer and traces, and
+`encore run stop` to stop the local session. The HTTP API is marked sensitive
+so deployed traces do not retain authentication payloads or uploaded artwork;
+`--redact` applies that policy to local traces too.
+
+### Link the existing cloud app
+
+```sh
+encore auth login
+encore platform link --attach vitashelf-moyi
+encore env list
+```
+
+Complete login in your browser. Attaching uses the existing app rather than
+creating another; it records the app ID in `encore.app.json` and adds an `encore`
+Git remote. Commit the app manifest and integration files on your feature branch
+before pushing. Do not commit `.env`, local secrets, or generated `.encore` files.
+
+In the app's Platform Dashboard, select the intended environment and configure
+**Config → Env Vars** for `imageproxy`:
+
+- `IMAGE_PROXY_KEY`: the existing launcher HMAC key, entered privately.
+- `IMAGE_PROXY_KEY_ID`: its matching public identifier.
+
+Both must be set before publishing an authenticated service. Keep their values
+consistent with the launcher's release configuration; do not generate a different
+key for the service alone. Missing both variables selects unauthenticated local
+mode even under Encore. Never put the key in source, shell arguments, or chat.
+Environment-variable changes take effect on the next deployment.
+
+Push the committed branch to the `encore` remote. A push only deploys automatically
+when an environment watches that branch. Otherwise, use the **exact environment
+name** returned by `encore env list`:
+
+```sh
+git push encore <branch>
+encore deploy new --env <environment> --branch <branch> --wait
+```
+
+Use the gateway URL reported by Encore, not an assumed hostname. Verify `/health`,
+the challenge/session handshake, rejection of unauthenticated image requests,
+and authenticated raw and batch transforms before setting the launcher's
+`image_proxy_url` to `<gateway-url>/image`.
+
+### Deployment constraints
+
+Authentication challenges, sessions, and quota buckets are **process-local**.
+Confirm the environment's routing/instance configuration supports the complete
+handshake and later requests reaching that state. Do not assume session affinity
+or multi-instance support; shared authentication state would be a separate change.
+Restarts invalidate sessions and require clients to authenticate again.
+
+Verify gateway body limits and timeouts against the existing batch protocol:
+uploads can reach `6 × 8 MiB + 64 KiB`, with admitted request deadlines of
+120 seconds for reads and 180 seconds for writes. The service keeps those limits,
+but an upstream gateway may impose a lower budget. Per-IP quotas still use the
+socket peer address, so callers behind a gateway may share an IP bucket; forwarded
+headers are not trusted automatically.
 
 ## Deploy with Dokploy
 
