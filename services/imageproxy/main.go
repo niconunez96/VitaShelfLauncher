@@ -55,10 +55,7 @@ type handler struct {
 }
 
 func main() {
-	address := os.Getenv("IMAGE_PROXY_ADDR")
-	if address == "" {
-		address = ":8090"
-	}
+	address := listenAddress()
 	key := os.Getenv("IMAGE_PROXY_KEY")
 	keyID := os.Getenv("IMAGE_PROXY_KEY_ID")
 	publicMode, err := resolveAuthMode(key, keyID)
@@ -75,6 +72,16 @@ func main() {
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func listenAddress() string {
+	if address := os.Getenv("ENCORE_LISTEN_ADDR"); address != "" {
+		return address
+	}
+	if address := os.Getenv("IMAGE_PROXY_ADDR"); address != "" {
+		return address
+	}
+	return ":8090"
 }
 
 func newServer(address string, config Config) *http.Server {

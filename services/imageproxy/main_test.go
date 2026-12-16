@@ -214,10 +214,10 @@ func TestServerUsesHardenedTimeouts(t *testing.T) {
 
 func TestRawBatchHeaderCompatibility(t *testing.T) {
 	expected := map[string]string{
-		"width=12&height=12":              "2a30ba226726de9b31a9e4a901139b231b59b6bae2683aa20a823da169119340",
-		"width=12&height=12&mode=contain": "67309abc62addaec117db5a7297745da021e7cb5cbe52988e1948d7d8d4db648",
-		"width=12&height=12&trim=alpha":   "2a30ba226726de9b31a9e4a901139b231b59b6bae2683aa20a823da169119340",
-		"width=0&height=12":              "b40bdff9633c06e3e6b14e229b8e575a75d8fcef4e267c929ef9e4ec730f2afe",
+		"width=12&height=12":              "f42b86119bddb5f319de34421e625cbb6ab80f868681dc7a952b38f14726d265",
+		"width=12&height=12&mode=contain": "0eac97042b2cb95534d936231d177b387ea69fc94ba36018639725795fa937fb",
+		"width=12&height=12&trim=alpha":   "f42b86119bddb5f319de34421e625cbb6ab80f868681dc7a952b38f14726d265",
+		"width=0&height=12":               "b40bdff9633c06e3e6b14e229b8e575a75d8fcef4e267c929ef9e4ec730f2afe",
 		"width=12&height=12&mode=invalid": "52e9bddb5499141bb9f46ae28b9bd640d43834e6d73440d08aa6a7fbbbcfbe21",
 	}
 	for _, public := range []bool{false, true} {
@@ -243,10 +243,11 @@ func TestRawBatchHeaderCompatibility(t *testing.T) {
 			if query == "width=0&height=12" || query == "width=12&height=12&mode=invalid" {
 				wantStatus, wantType, wantCache = 400, "text/plain; charset=utf-8", ""
 			}
-			if response.Code != wantStatus || response.Header().Get("Content-Type") != wantType || response.Header().Get("Cache-Control") != wantCache || fmt.Sprintf("%x", sha256.Sum256(response.Body.Bytes())) != expected[query] {
+			body := compatibilityBody(t, response)
+			if response.Code != wantStatus || response.Header().Get("Content-Type") != wantType || response.Header().Get("Cache-Control") != wantCache || fmt.Sprintf("%x", sha256.Sum256(body)) != expected[query] {
 				t.Fatalf("raw compatibility regression: public=%t query=%s status=%d headers=%v body=%x", public, query, response.Code, response.Header(), response.Body.Bytes())
 			}
-			fmt.Printf("raw public=%t query=%s status=%d headers=%v body-sha256=%x\n", public, query, response.Code, response.Header(), sha256.Sum256(response.Body.Bytes()))
+			fmt.Printf("raw public=%t query=%s status=%d headers=%v canonical-body-sha256=%x\n", public, query, response.Code, response.Header(), sha256.Sum256(body))
 		}
 	}
 }

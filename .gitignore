@@ -49,3 +49,11 @@ AGENTS.local.md
 captures/
 *.log
 *.tmp
+
+# Encore
+/.encore/*
+!/.encore/migration/
+/dist
+secrets.user.toml
+secrets.test.user.toml
+*.user.config.*

@@ -15,6 +15,21 @@ make test-assets
 
 The host suite does not require VitaSDK or network access.
 
+## Run the image service with Encore
+
+With Encore v2 installed, run these commands from the repository root:
+
+```sh
+encore check 'curl /health -i'
+encore test --redact
+encore run --redact
+```
+
+Only the image service runs under Encore; the Vita build/release workflow is
+unchanged. Use `encore dashboard` for local requests and traces, and
+`encore run stop` to stop it. See [imageproxy's Encore setup](services/imageproxy/README.md#run-and-deploy-with-encore)
+for linking `vitashelf-moyi`, private credentials, and cloud deployment checks.
+
 ## Prepare console logos
 
 Start the local image service with alpha-trimming support:
