@@ -105,6 +105,8 @@ if(DEFINED ENV{VITASDK})
     VERSION ${VITA_VERSION}
      NAME ${VITA_APP_NAME}
      FILE ${CMAKE_CURRENT_SOURCE_DIR}/themes/default/theme.ini assets/default/theme.ini
+             ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/icon0.png sce_sys/icon0.png
+             ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/NOTICE.md assets/licenses/App-icon-NOTICE.md
             ${CMAKE_CURRENT_BINARY_DIR}/openssl.cnf openssl.cnf
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/bin/psp/vitashelf.prx psp/vitashelf.prx
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/bin/psp/LICENSE.txt assets/licenses/VitaShelfLauncher-PSPBoot-LICENSE.txt
