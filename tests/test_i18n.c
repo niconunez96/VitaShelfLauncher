@@ -61,6 +61,10 @@ int main(void) {
     assert(vp_language_configured());
     assert(!strcmp(vp_tr("Biblioteca"), "Library"));
     assert(!strcmp(vp_tr("Ajustes"), "Settings"));
+    assert(!strcmp(vp_tr("En esta Vita — partida del juego"), "On this Vita — in-game save"));
+    assert(!strcmp(vp_tr("En esta Vita — estados"), "On this Vita — snapshots"));
+    assert(!strcmp(vp_tr("Guarda y cierra el juego antes de transferir."),
+                   "Save and close the game before transferring."));
     assert(!strcmp(vp_tr("Descarga finalizada: %.120s"), "Download finished: %.120s"));
     assert(!strcmp(vp_tr("Núcleo distinto: puede que no cargue. ¿Descargar de todos modos?"),
                    "Different core: it may not load. Download anyway?"));

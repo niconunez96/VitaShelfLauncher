@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "savestate_store.h"
+#include "native_save_internal.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -65,6 +66,9 @@ static bool no_links(const char *path) {
         } else if (errno!=ENOENT) return false;
     }
     return true;
+}
+bool vp_native_safe_path(const char *path) {
+    return absolute(path) && no_links(path);
 }
 static char *trim(char *s) {
     char *end;
@@ -249,6 +253,7 @@ bool vp_save_file_raw(const char *path) {
     if (fclose(f)) ok=false;
     /* Reject known containers, not a promise that arbitrary raw bytes match a ROM. */
     return ok && !(n>=6 && !memcmp(header,"#RZIPv",6)) &&
+        !(n>=4 && (!memcmp(header,"DSVS",4) || !memcmp(header,"CST\033",4))) &&
         !(n>=4 && !memcmp(header,"PK\003\004",4)) &&
         !(n>=2 && header[0]==0x1f && header[1]==0x8b);
 }

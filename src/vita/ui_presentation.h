@@ -128,6 +128,10 @@ VpUiRect vp_ui_state_tab(size_t tab);
 int vp_ui_touch_state_tab(int x, int y);
 VpUiRect vp_ui_save_local(void);
 int vp_ui_touch_save_row(int x, int y);
+/* Reject hidden native cards and all cards in unsupported modes. */
+int vp_ui_touch_sync_row(bool saves, size_t local_count, int x, int y);
+VpUiRect vp_ui_state_page(size_t direction);
+int vp_ui_touch_state_page(int x, int y);
 VpUiRect vp_ui_wallpaper_tile(size_t slot);
 VpUiRect vp_ui_wallpaper_motion_row(void);
 VpUiRect vp_ui_text_color_row(void);

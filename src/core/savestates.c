@@ -460,6 +460,50 @@ bool vp_saves_supported_name(const char *name) {
     dot=strrchr(name,'.');
     return dot && dot!=name && (equal(dot,".srm") || equal(dot,".sav"));
 }
+VpSyncSupport vp_sync_support(const VpItem *item,const VpLaunchConfig *config) {
+    VpSyncSupport out={0}; const VpLaunchProfile *profile=NULL;
+    char key[VP_TEXT]; const Core *core;
+    if (!item || !config || item->source!=VP_SOURCE_ROMM || item->kind!=VP_KIND_ROM ||
+        !item->installed || item->multi_file) return out;
+    if (vp_rom_launch_key(item,key,sizeof(key))) profile=vp_launch_config_find(config,key);
+    if (!profile) profile=vp_launch_config_find(config,item->platform);
+    if (!profile && vp_platform_is_arcade(item->platform)) profile=vp_launch_config_find(config,"arcade");
+    if (!profile) return out;
+    if (!strcmp(profile->titleid,"DSVITA000") && vp_platform_is_nds(item->platform))
+        out.backend=VP_SYNC_BACKEND_DSVITA;
+    else if (!strcmp(profile->titleid,"AZAHARPSV") &&
+        (equal(item->platform,"3ds") || equal(item->platform,"n3ds") ||
+         equal(item->platform,"nintendo-3ds") || equal(item->platform,"nintendo 3ds")))
+        out.backend=VP_SYNC_BACKEND_AZAHAR;
+    else if (!strcmp(profile->titleid,"RETROVITA") && (core=core_find(profile->core))) {
+        out.backend=VP_SYNC_BACKEND_RETROARCH; out.states=true;
+        out.saves=strcmp(core->id,"pcsx_rearmed") && !vp_platform_is_arcade(item->platform) &&
+            strncmp(core->id,"mame",4) && strncmp(core->id,"fb",2);
+        return out;
+    }
+    out.saves=out.states=out.backend!=VP_SYNC_BACKEND_NONE;
+    return out;
+}
+
+bool vp_sync_remote_supported(VpSyncBackend backend,VpSyncKind kind,
+                              const VpRemoteState *remote,bool overwrite) {
+    const char *dot,*identity;
+    if (!remote || remote->missing || (kind!=VP_SYNC_SAVES && kind!=VP_SYNC_STATES)) return false;
+    if (backend==VP_SYNC_BACKEND_RETROARCH)
+        return kind==VP_SYNC_STATES || vp_saves_supported_name(remote->name);
+    if (backend!=VP_SYNC_BACKEND_DSVITA && backend!=VP_SYNC_BACKEND_AZAHAR) return false;
+    if (!remote->name[0] || strchr(remote->name,'/') || strchr(remote->name,'\\') ||
+        strchr(remote->name,':') || !(dot=strrchr(remote->name,'.')) || dot==remote->name) return false;
+    identity=backend==VP_SYNC_BACKEND_DSVITA?"dsvita":"azahar";
+    if (kind==VP_SYNC_STATES) {
+        if (!equal(dot,backend==VP_SYNC_BACKEND_DSVITA?".sav":".cst")) return false;
+        /* Native snapshots require explicit origin metadata as well as payload
+         * validation; a .sav extension alone also describes battery saves. */
+        return equal(remote->emulator,identity);
+    }
+    if (backend==VP_SYNC_BACKEND_DSVITA) return vp_saves_supported_name(remote->name);
+    return equal(dot,".zip") && (!overwrite || equal(remote->emulator,identity));
+}
 bool vp_sync_upload_name(VpSyncKind kind,const VpItem *item,unsigned long long nonce,char *dest,size_t cap) {
     char stem[VP_PATH]; const char *s,*dot; size_t i,n; int written;
     if (!dest || !cap) return false;

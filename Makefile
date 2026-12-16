@@ -9,7 +9,29 @@ test: $(TEST) test-image-batch test-i18n test-preferences test-integrations test
 	$(TEST)
 
 .PHONY: test-savestates
-test-savestates: build/test_savestates build/test_savestate_store build/test_savestate_store_limited build/test_savestate_session build/test_savestate_sync build/test_savestate_sync_limited build/test_savestate_ui
+NATIVE_SAVE = src/vita/native_save_store.c src/vita/native_save_archive.c
+NATIVE_LIBS = $$(pkg-config --libs libzip) -pthread
+.PHONY: test-native-saves
+test-native-saves: build/test_native_save_store build/test_native_save_archive build/test_native_save_vita_layout
+	build/test_native_save_store
+	build/test_native_save_archive
+	build/test_native_save_vita_layout
+	python3 -B tests/test_native_save_scratch.py
+	python3 tests/test_native_save_independent.py
+
+build/test_native_save_vita_layout: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_store.c $(NATIVE_SAVE) tests/test_native_save_store.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -DVP_NATIVE_VITA_LAYOUT -Isrc/vita $$(pkg-config --cflags libzip) $^ $(NATIVE_LIBS) -o $@
+
+build/test_native_save_store: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_store.c $(NATIVE_SAVE) tests/test_native_save_store.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita $$(pkg-config --cflags libzip) $^ $(NATIVE_LIBS) -o $@
+
+build/test_native_save_archive: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_store.c $(NATIVE_SAVE) tests/test_native_save_archive.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita $$(pkg-config --cflags libzip) $^ $(NATIVE_LIBS) -o $@
+
+test-savestates: build/test_savestates build/test_savestate_store build/test_savestate_store_limited build/test_savestate_session build/test_savestate_sync build/test_savestate_sync_limited build/test_savestate_ui test-native-saves
 	build/test_savestates
 	build/test_savestate_store
 	build/test_savestate_store_limited
@@ -33,17 +55,17 @@ build/test_savestate_store_limited: src/core/vitashelflauncher.c src/core/savest
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc/vita -Dsnprintf=vp_test_snprintf $^ -o $@
 
-build/test_savestate_session: src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c src/vita/savestate_sync.h
+build/test_savestate_session: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c src/vita/savestate_sync.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -Isrc/vita src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c -o $@
+	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_session.c tests/test_savestate_session.c -o $@
 
-build/test_savestate_sync: src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c
+build/test_savestate_sync: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c $(NATIVE_SAVE) tests/test_savestate_sync.c
 	@mkdir -p build
-	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c -o $@
+	$(CC) $(CFLAGS) -Isrc/vita $$(pkg-config --cflags libzip) $^ $(NATIVE_LIBS) -o $@
 
-build/test_savestate_sync_limited: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c tests/test_savestate_sync.c tests/savestate_snprintf_stub.c
+build/test_savestate_sync_limited: src/core/vitashelflauncher.c src/core/savestates.c src/vita/savestate_sync.c src/vita/savestate_store.c $(NATIVE_SAVE) tests/test_savestate_sync.c tests/savestate_snprintf_stub.c
 	@mkdir -p build
-	$(CC) $(CFLAGS) -Isrc/vita -Dsnprintf=vp_test_snprintf $^ -o $@
+	$(CC) $(CFLAGS) -Isrc/vita $$(pkg-config --cflags libzip) -Dsnprintf=vp_test_snprintf $^ $(NATIVE_LIBS) -o $@
 
 build/test_savestate_ui: src/vita/ui_presentation.c src/core/i18n.c tests/test_savestate_ui.c
 	@mkdir -p build

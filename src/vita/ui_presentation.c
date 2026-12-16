@@ -403,6 +403,19 @@ int vp_ui_touch_save_row(int x,int y) {
     if (inside(vp_ui_state_remote(),x,y)) return 0;
     return inside(vp_ui_save_local(),x,y)?1:-1;
 }
+int vp_ui_touch_sync_row(bool saves,size_t local_count,int x,int y) {
+    if (!local_count) return -1;
+    int row=saves?vp_ui_touch_save_row(x,y):vp_ui_touch_state_row(x,y);
+    return row>=0 && (size_t)row<=local_count?row:-1;
+}
+VpUiRect vp_ui_state_page(size_t direction) {
+    VpUiRect r={788+(int)direction*56,236,48,32};
+    return r;
+}
+int vp_ui_touch_state_page(int x,int y) {
+    for (size_t i=0;i<2;i++) if (inside(vp_ui_state_page(i),x,y)) return (int)i;
+    return -1;
+}
 
 int vp_ui_touch_library_panel_row(float progress, int x, int y,
                                   VpLibraryModal modal, int rows) {

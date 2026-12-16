@@ -55,6 +55,7 @@ static VpStateOperation state_requested;
 static VpStateScreen state_screen;
 static VpLaunchConfig launch_config;
 static char retroarch_root[VP_STATE_PATH];
+static char dsvita_root[VP_STATE_PATH],azahar_root[VP_STATE_PATH];
 static VpRommConnection romm_connection={.revision=7,.state=VP_ROMM_INVALID_TOKEN};
 static VpDownloadQueue download_queue;
 static unsigned long integration_revision=1;

@@ -135,6 +135,7 @@ static struct {
     char item_id[VP_TEXT];
 } state_retry;
 static char retroarch_root[VP_STATE_PATH]="ux0:data/retroarch";
+static char dsvita_root[VP_STATE_PATH],azahar_root[VP_STATE_PATH];
 static bool state_textures_dirty;
 static vita2d_texture *state_textures[VP_STATE_SLOTS+1];
 static bool state_job_start(VpStateOperation operation);
@@ -142,7 +143,9 @@ static void state_job_publish(bool succeeded, unsigned long revision);
 static bool start_next_download(void);
 
 static bool item_has_savestates(const VpItem *item) {
-    return item && item->source==VP_SOURCE_ROMM && item->kind==VP_KIND_ROM && item->installed;
+    if (!item || item->source!=VP_SOURCE_ROMM || item->kind!=VP_KIND_ROM || !item->installed) return false;
+    VpSyncSupport support=vp_sync_support(item,&launch_config);
+    return support.saves || support.states;
 }
 
 static int library_modal_rows(void) {
@@ -579,6 +582,10 @@ static void load_providers(VpApp *app) {
             }
             else if (strcmp(line,"retroarch_root")==0)
                 (void)snprintf(retroarch_root,sizeof(retroarch_root),"%s",equals);
+            else if (strcmp(line,"dsvita_root")==0)
+                (void)snprintf(dsvita_root,sizeof(dsvita_root),"%s",equals);
+            else if (strcmp(line,"azahar_root")==0)
+                (void)snprintf(azahar_root,sizeof(azahar_root),"%s",equals);
             else if (strcmp(line, "image_proxy_url") == 0)
                 (void)snprintf(romm_config.image_proxy_url, sizeof(romm_config.image_proxy_url), "%s", equals);
             else if (strcmp(line, "tls_debug") == 0)
@@ -649,6 +656,7 @@ static bool save_romm_config(void) {
 #endif
     (void)fprintf(file, "steamgriddb_api_key=%s\n", steamgrid_api_key);
     (void)fprintf(file,"retroarch_root=%s\n",retroarch_root);
+    (void)fprintf(file,"dsvita_root=%s\nazahar_root=%s\n",dsvita_root,azahar_root);
     (void)fprintf(file, "tls_debug=%d\ntls12=%d\nhttp_debug=%d\n", romm_config.tls_debug ? 1 : 0,
                   romm_config.tls12 ? 1 : 0, romm_config.http_debug ? 1 : 0);
     (void)fprintf(file, "active_view=%s\n", vp_view_name(app.active_view));
@@ -1170,11 +1178,14 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
         task->nonce=(unsigned long long)time(NULL)*1000000ULL+sceKernelGetProcessTimeWide()%1000000ULL;
         task->launches=launch_config;
         task->paths=state_screen.paths;
+        task->native=state_screen.native;
         task->slot=state_screen.row?state_screen.row-1:0;
         if (state_screen.remote_selected<state_screen.remote.count)
             task->selected=state_screen.remote.states[state_screen.remote_selected];
         task->overwrite=state_requested==VP_STATE_OP_PUSH && state_screen.push_overwrite;
         (void)snprintf(task->retroarch_root,sizeof(task->retroarch_root),"%s",retroarch_root);
+        (void)snprintf(task->dsvita_root,sizeof(task->dsvita_root),"%s",dsvita_root);
+        (void)snprintf(task->azahar_root,sizeof(task->azahar_root),"%s",azahar_root);
     }
     background_job.active = true;
     result = pthread_create(&background_job.thread, NULL, background_job_run, &background_job);
@@ -1221,6 +1232,9 @@ static bool start_pending_romm_pairing(void) {
 static bool state_job_start(VpStateOperation operation) {
     bool busy;
     state_retry.active=false;
+    if (state_screen.support.backend==VP_SYNC_BACKEND_NONE ||
+        !(state_screen.kind==VP_SYNC_SAVES?state_screen.support.saves:state_screen.support.states))
+        return false;
     state_requested=operation;
     state_screen.error[0]=0;
     if (!background_job_start(VP_JOB_SAVESTATES,&state_item,NULL,NULL)) {
@@ -1301,14 +1315,25 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
     }
     state_screen.busy=false;
     if (task->operation==VP_STATE_OP_LIST) {
+        char selected_id[sizeof(state_screen.remote.states[0].id)]="";
+        if (state_screen.support.backend!=VP_SYNC_BACKEND_RETROARCH &&
+            state_screen.remote_selected<state_screen.remote.count)
+            (void)snprintf(selected_id,sizeof(selected_id),"%s",state_screen.remote.states[state_screen.remote_selected].id);
         state_screen.paths=task->paths;
+        state_screen.native=task->native;
         memcpy(state_screen.local,task->local,sizeof(state_screen.local));
-        state_screen.ready=task->paths.core_id[0]!=0;
+        state_screen.ready=state_screen.support.backend==VP_SYNC_BACKEND_RETROARCH?
+            task->paths.core_id[0]!=0:task->paths.slot[0][0]!=0;
+        size_t count=vp_state_screen_local_count(&state_screen);
+        if (state_screen.row>count) state_screen.row=count?count:0;
         memset(&state_screen.remote,0,sizeof(state_screen.remote));
         if (succeeded) {
             state_screen.remote=task->remote;
             /* Lists are newest-first; never silently target an older compatible entry. */
             state_screen.remote_selected=0;
+            /* Retain an explicit selection by ID when refreshing or paging. */
+            for (size_t i=0;selected_id[0] && i<state_screen.remote.count;i++)
+                if (!strcmp(state_screen.remote.states[i].id,selected_id)) state_screen.remote_selected=i;
         }
     } else if (task->operation==VP_STATE_OP_PULL && succeeded) {
         /* A stale task never gets to promote bytes over the user's local slot. */
@@ -1317,7 +1342,7 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
         if (task->kind==VP_SYNC_SAVES)
             show_notification(&app,succeeded?"Partida descargada en esta Vita":"No se pudo reemplazar la partida local");
         else show_notification(&app,succeeded?"Estado descargado en la ranura %u":"No se pudo reemplazar la ranura %u",
-            (unsigned)task->slot);
+            state_screen.support.backend==VP_SYNC_BACKEND_RETROARCH?(unsigned)task->slot:task->native.slot_number[task->slot]);
     } else if (task->operation==VP_STATE_OP_PUSH && succeeded) {
         if (task->overwrite)
             show_notification(&app,task->kind==VP_SYNC_SAVES?"Partida sobrescrita en RomM":"Estado sobrescrito en RomM");
@@ -1331,7 +1356,7 @@ static void state_job_publish(bool succeeded,unsigned long revision) {
     state_textures_dirty=true;
     if (!succeeded) {
         const char *detail=task->error;
-        if (vp_language_current()==VP_LANG_ES) {
+        if (vp_language_current()==VP_LANG_ES && state_screen.support.backend==VP_SYNC_BACKEND_RETROARCH) {
             if (strstr(detail,"RetroArch") || strstr(detail,"directory") || strstr(detail,"config") ||
                 strstr(detail,"profile") || strstr(detail,"paths") || strstr(detail,"content"))
                 detail=vp_tr("Revisa la ruta y la configuración de RetroArch.");
@@ -3109,8 +3134,8 @@ static void handle_library_modal_input(unsigned int pressed) {
         if (state_screen.ready || input==VP_STATE_INPUT_REFRESH ||
             input==VP_STATE_INPUT_PREVIOUS_TAB || input==VP_STATE_INPUT_NEXT_TAB)
             operation=vp_state_screen_input(&state_screen,input);
+        state_generation=state_screen.generation;
         if (state_screen.kind!=previous_kind) {
-            state_generation=state_screen.generation;
             if (previous_preview[0]) (void)remove(previous_preview);
         }
         if (operation!=VP_STATE_OP_NONE) {
@@ -3163,6 +3188,9 @@ static void handle_library_modal_input(unsigned int pressed) {
         if (item_has_savestates(item) && library_modal_row==(size_t)rows-2) {
             state_item=*item;
             vp_state_screen_init(&state_screen);
+            state_screen.support=vp_sync_support(item,&launch_config);
+            state_screen.native.backend=state_screen.support.backend;
+            if (!state_screen.support.states) state_screen.kind=VP_SYNC_SAVES;
             state_screen.generation=++state_generation;
             state_textures_dirty=true;
             open_library_modal(VP_LIBRARY_MODAL_SAVESTATES);
@@ -3265,7 +3293,20 @@ static unsigned int touch_navigation_pressed(int x, int y) {
                 if (state_screen.kind==kind) return 0;
                 return slot==0?SCE_CTRL_LTRIGGER:SCE_CTRL_RTRIGGER;
             }
-            slot=state_screen.kind==VP_SYNC_SAVES?vp_ui_touch_save_row(x,y):vp_ui_touch_state_row(x,y);
+            if (!(state_screen.kind==VP_SYNC_SAVES?state_screen.support.saves:state_screen.support.states))
+                return vp_ui_touch_back(x,y) || (y>=464 && y<508 && x>=782 && x<896)?SCE_CTRL_CIRCLE:0;
+            slot=vp_ui_touch_state_page(x,y);
+            if (slot>=0 && state_screen.kind==VP_SYNC_STATES &&
+                state_screen.support.backend!=VP_SYNC_BACKEND_RETROARCH && state_screen.ready) {
+                size_t count=vp_state_screen_local_count(&state_screen);
+                if (!slot && state_screen.native.page) { state_screen.row=1; return SCE_CTRL_LEFT; }
+                if (slot && count && state_screen.native.page*VP_STATE_SLOTS+count<state_screen.native.total) {
+                    state_screen.row=count; return SCE_CTRL_RIGHT;
+                }
+                return 0;
+            }
+            slot=vp_ui_touch_sync_row(state_screen.kind==VP_SYNC_SAVES,
+                vp_state_screen_local_count(&state_screen),x,y);
             if (slot>=0) {
                 state_screen.row=(size_t)slot;
                 if (slot==0 && x>=780) return x<836?SCE_CTRL_LEFT:SCE_CTRL_RIGHT;
