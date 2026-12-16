@@ -3,6 +3,7 @@
 ## Requirements
 
 - `gcc`, `make`, Python 3, and Go for host checks.
+- `pkg-config` and the libcurl/libzip development headers for HTTP and native-save archive tests (`libcurl4-openssl-dev` and `libzip-dev` on Debian/Ubuntu).
 - A local VitaSDK installation (default location: `~/.local/vitasdk`) or Docker to build the VPK.
 
 ## Test

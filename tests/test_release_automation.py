@@ -191,6 +191,33 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertLess(host.index("sudo apt-get install"), host.index("pkg-config --exists libcurl"))
         self.assertLess(host.index("pkg-config --exists libcurl"), host.index("make test"))
 
+    def test_host_ci_installs_and_checks_libzip_before_native_save_tests(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        host = workflow.split("  host-tests:\n", 1)[1].split("  build-vpk:\n", 1)[0]
+        install = next(line for line in host.splitlines() if "sudo apt-get install" in line)
+        self.assertIn("libzip-dev", install.split())
+        self.assertIn("pkg-config --exists libzip", host)
+        self.assertLess(host.index("sudo apt-get install"), host.index("pkg-config --exists libzip"))
+        self.assertLess(host.index("pkg-config --exists libzip"), host.index("make test"))
+
+    def test_host_dependency_step_is_exact_and_before_host_suite(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        host = workflow.split("  host-tests:\n", 1)[1].split("  build-vpk:\n", 1)[0]
+        marker = "      - name: Install host test dependencies\n"
+        self.assertEqual(1, host.count(marker))
+        dependency_step, suite = host.split(marker, 1)[1].split(
+            "      - name: Run host suite\n", 1
+        )
+        self.assertEqual(
+            "        run: |\n"
+            "          sudo apt-get update\n"
+            "          sudo apt-get install --yes pkg-config libcurl4-openssl-dev libzip-dev\n"
+            "          pkg-config --exists libcurl\n"
+            "          pkg-config --exists libzip\n",
+            dependency_step,
+        )
+        self.assertTrue(suite.startswith("        run: make test\n"))
+
     def test_ci_workflow_gates_release_and_uploads_the_vpk(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("pull_request:", workflow)
