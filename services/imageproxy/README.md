@@ -148,6 +148,10 @@ as a service; `gateway/encore.gateway.json` declares its public `api` gateway.
 The existing HTTP paths, Go module, Docker deployment, and Vita build are retained.
 No database or other managed resource is needed for image transformation.
 
+Compatibility tests compare decoded image dimensions and every 16-bit RGBA channel,
+not compressed PNG bytes. Equivalent PNG encodings can differ between environments;
+status codes, headers, and non-image error bodies are still checked exactly.
+
 From the **repository root**, with Encore v2 on `PATH`:
 
 ```sh

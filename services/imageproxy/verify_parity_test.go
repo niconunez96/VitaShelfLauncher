@@ -15,7 +15,8 @@ import (
 	"testing"
 )
 
-const baselineLocalParityDigest = "06279c5e8139f7c8fb1f9293eee52470e7c2dd46b0586612311f62586b8b9acf"
+// Derived from the original baseline with PNG bodies normalized to decoded pixels.
+const baselineLocalParityDigest = "4578e326e9f9e5fc6b60a12720b33e5e2cbd69cbd32103c13b117d112445caa1"
 
 func paritySourcePNG(t *testing.T) []byte {
 	t.Helper()
@@ -32,7 +33,8 @@ func paritySourcePNG(t *testing.T) []byte {
 	return contents.Bytes()
 }
 
-func parityRecord(handler http.Handler, method, target string, body []byte) string {
+func parityRecord(t *testing.T, handler http.Handler, method, target string, body []byte) string {
+	t.Helper()
 	request := httptest.NewRequest(method, target, bytes.NewReader(body))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -46,7 +48,8 @@ func parityRecord(handler http.Handler, method, target string, body []byte) stri
 	for _, key := range keys {
 		fmt.Fprintf(&out, "%s: %s\n", key, strings.Join(response.Header().Values(key), ","))
 	}
-	fmt.Fprintf(&out, "body[%d]: %x\n", response.Body.Len(), response.Body.Bytes())
+	canonical := compatibilityBody(t, response)
+	fmt.Fprintf(&out, "body[%d]: %x\n", len(canonical), canonical)
 	return out.String()
 }
 
@@ -71,7 +74,7 @@ func TestVerifyLocalModeParityDigest(t *testing.T) {
 	}
 	var all strings.Builder
 	for _, test := range cases {
-		all.WriteString(parityRecord(handler, test.method, test.target, test.body))
+		all.WriteString(parityRecord(t, handler, test.method, test.target, test.body))
 	}
 	digest := sha256.Sum256([]byte(all.String()))
 	got := hex.EncodeToString(digest[:])
