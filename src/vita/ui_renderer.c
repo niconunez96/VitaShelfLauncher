@@ -811,6 +811,10 @@ static void render_savestate_modal(const VpUiFrame *f) {
     char label[VP_TEXT];
     if (!s) return;
     bool saves=s->kind==VP_SYNC_SAVES;
+    bool native=s->support.backend==VP_SYNC_BACKEND_DSVITA || s->support.backend==VP_SYNC_BACKEND_AZAHAR;
+    bool supported=s->support.backend!=VP_SYNC_BACKEND_NONE && (saves?s->support.saves:s->support.states);
+    const char *save_format=s->support.backend==VP_SYNC_BACKEND_AZAHAR?"ZIP":
+        s->support.backend==VP_SYNC_BACKEND_DSVITA?".sav":".srm / .sav";
     vita2d_draw_rectangle(0,0,960,544,C(5,11,28,240));
     text(f,VP_TYPE_PAGE_TITLE,64,46,520,primary,vp_tr(saves?"Sincronizar partidas":"Sincronizar estados"));
     for (size_t i=0;i<2;i++) {
@@ -820,14 +824,20 @@ static void render_savestate_modal(const VpUiFrame *f) {
         text(f,VP_TYPE_SETTINGS_ROW,tab.x+12,tab.y+30,tab.w-24,selected?primary:secondary,
             vp_tr(i?"Estados  R":"L  Partidas"));
     }
-    (void)snprintf(label,sizeof(label),"%s · %s",s->paths.core_name[0]?s->paths.core_name:vp_tr("RetroArch"),
-        vp_tr("Transferencias manuales"));
+    (void)snprintf(label,sizeof(label),"%s",vp_tr("Transferencias manuales"));
     text(f,VP_TYPE_DESCRIPTION,64,74,832,secondary,label);
+    if (!supported) {
+        paragraph(f,VP_TYPE_SETTINGS_ROW,80,170,800,3,secondary,vp_tr(saves?
+            "Este perfil de lanzamiento no admite partidas guardadas.":
+            "Este perfil de lanzamiento no admite estados. Puedes usar la pestaña Partidas si está disponible."));
+        button(1,804,488); text(f,VP_TYPE_FOOTER,824,493,72,primary,vp_tr("Volver"));
+        return;
+    }
     {
         VpUiRect r=vp_ui_state_remote(),picture={80,122,140,88};
         const VpRemoteState *remote=s->remote_selected<s->remote.count?&s->remote.states[s->remote_selected]:NULL;
         round_rect(r.x,r.y,r.w,r.h,12,s->row==0?C(40,56,86,255):C(18,28,48,255));
-        if (saves) text(f,VP_TYPE_SETTINGS_ROW,80,169,140,secondary,".srm / .sav");
+        if (saves) text(f,VP_TYPE_SETTINGS_ROW,80,169,140,secondary,save_format);
         else state_picture(f,f->state_previews[0],picture);
         if (remote) {
             (void)snprintf(label,sizeof(label),vp_tr("RomM — %u de %u%s"),(unsigned)s->remote_selected+1,
@@ -835,10 +845,13 @@ static void render_savestate_modal(const VpUiFrame *f) {
             text(f,VP_TYPE_DESCRIPTION,240,128,510,secondary,label);
             text(f,VP_TYPE_SETTINGS_ROW,240,159,510,primary,remote->name[0]?remote->name:remote->id);
             (void)snprintf(label,sizeof(label),"%s · %s",remote->updated_at,
-                remote->emulator[0]?remote->emulator:vp_tr("Núcleo desconocido"));
+                remote->emulator[0]?remote->emulator:vp_tr(native?"Emulador desconocido":"Núcleo desconocido"));
             text(f,VP_TYPE_DESCRIPTION,240,188,510,secondary,label);
             if (remote->missing) text(f,VP_TYPE_DESCRIPTION,240,212,510,C(245,165,151,255),vp_tr("Archivo remoto no disponible"));
-            else if (saves && !vp_saves_supported_name(remote->name))
+            else if (native && !vp_sync_remote_supported(s->support.backend,s->kind,remote,false))
+                text(f,VP_TYPE_DESCRIPTION,240,212,510,C(245,165,151,255),vp_tr(saves?
+                    "Formato de partida incompatible con este perfil.":"Emulador o formato de estado incompatible."));
+            else if (!native && saves && !vp_saves_supported_name(remote->name))
                 text(f,VP_TYPE_DESCRIPTION,240,212,510,C(245,165,151,255),vp_tr("Formato no compatible: se requiere .srm o .sav"));
         } else {
             text(f,VP_TYPE_SETTINGS_ROW,240,151,510,primary,"RomM");
@@ -849,8 +862,19 @@ static void render_savestate_modal(const VpUiFrame *f) {
         text(f,VP_TYPE_SETTINGS_ROW,796,169,36,primary,"<");
         text(f,VP_TYPE_SETTINGS_ROW,852,169,36,primary,">");
     }
-    text(f,VP_TYPE_PAGE_SUBTITLE,64,260,832,primary,vp_tr(saves?
-        "En esta Vita — partida de RetroArch":"En esta Vita — ranuras de RetroArch"));
+    text(f,VP_TYPE_PAGE_SUBTITLE,64,260,480,primary,vp_tr(saves?
+        "En esta Vita — partida del juego":"En esta Vita — estados"));
+    if (native && !saves && s->native.total) {
+        (void)snprintf(label,sizeof(label),vp_tr("Página %u de %u"),(unsigned)s->native.page+1,
+            (unsigned)((s->native.total+VP_STATE_SLOTS-1)/VP_STATE_SLOTS));
+        text(f,VP_TYPE_DESCRIPTION,560,258,220,secondary,label);
+        for (size_t i=0;i<2;i++) {
+            VpUiRect r=vp_ui_state_page(i);
+            bool enabled=i?(s->native.page+1)*VP_STATE_SLOTS<s->native.total:s->native.page>0;
+            round_rect(r.x,r.y,r.w,r.h,6,enabled?C(40,66,100,255):C(18,28,48,255));
+            text(f,VP_TYPE_SETTINGS_ROW,r.x+16,r.y+24,r.w-20,enabled?primary:secondary,i?">":"<");
+        }
+    }
     if (saves) {
         VpUiRect r=vp_ui_save_local();
         round_rect(r.x,r.y,r.w,r.h,12,s->row==1?C(40,66,100,255):C(18,28,48,255));
@@ -859,15 +883,16 @@ static void render_savestate_modal(const VpUiFrame *f) {
         text(f,VP_TYPE_DESCRIPTION,r.x+20,r.y+67,r.w-40,secondary,
             s->paths.slot[0][0]?s->paths.slot[0]:vp_tr("Comprobando la ruta de guardado…"));
         text(f,VP_TYPE_DESCRIPTION,r.x+20,r.y+102,r.w-40,secondary,
+            !s->ready?vp_tr("Comprobando la ruta de guardado…"):
             s->local[0].exists?s->local[0].updated_at:vp_tr("No hay partida local; guarda dentro del juego primero."));
         text(f,VP_TYPE_DESCRIPTION,r.x+20,r.y+137,r.w-40,secondary,
-            vp_tr("Guarda y cierra RetroArch antes de transferir."));
+            vp_tr("Guarda y cierra el juego antes de transferir."));
     }
-    for (size_t i=0;!saves && i<VP_STATE_SLOTS;i++) {
+    for (size_t i=0;!saves && i<vp_state_screen_local_count(s);i++) {
         VpUiRect r=vp_ui_state_slot(i),picture={r.x+12,r.y+38,r.w-24,74};
         round_rect(r.x,r.y,r.w,r.h,12,s->row==i+1?C(40,66,100,255):C(18,28,48,255));
         if (s->row==i+1) round_rect(r.x+8,r.y+12,3,20,1,C(113,208,255,255));
-        (void)snprintf(label,sizeof(label),vp_tr("Ranura %u"),(unsigned)i);
+        (void)snprintf(label,sizeof(label),vp_tr("Ranura %u"),native?s->native.slot_number[i]:(unsigned)i);
         text(f,VP_TYPE_SETTINGS_ROW,r.x+20,r.y+27,r.w-32,primary,label);
         state_picture(f,f->state_previews[i+1],picture);
         text(f,VP_TYPE_DESCRIPTION,r.x+12,r.y+137,r.w-24,secondary,
@@ -875,8 +900,12 @@ static void render_savestate_modal(const VpUiFrame *f) {
     }
     if (s->error[0]) text(f,VP_TYPE_DESCRIPTION,64,463,832,C(245,165,151,255),s->error);
     else if (s->busy) text(f,VP_TYPE_DESCRIPTION,64,463,832,secondary,vp_tr("Transfiriendo… Espera a que termine."));
-    else if (saves) text(f,VP_TYPE_DESCRIPTION,64,463,832,secondary,
-        vp_tr("Solo SRAM sin comprimir (.srm/.sav). El juego y el formato deben coincidir."));
+    else if (saves) text(f,VP_TYPE_DESCRIPTION,64,463,832,secondary,vp_tr(native?
+        (s->support.backend==VP_SYNC_BACKEND_AZAHAR?"ZIP de la partida: datos, metadatos y datos extra del juego.":
+         "Partida .sav sin convertir. El juego y el formato deben coincidir."):
+        "Solo SRAM sin comprimir (.srm/.sav). El juego y el formato deben coincidir."));
+    else if (native) text(f,VP_TYPE_DESCRIPTION,64,463,832,secondary,
+        vp_tr("Guarda y cierra el juego. Usa la misma versión del emulador; no se convierten estados."));
     else if (s->remote.count && s->remote.states[s->remote_selected].emulator[0]) {
         text(f,VP_TYPE_DESCRIPTION,64,463,832,secondary,vp_tr("Usa el mismo núcleo y una versión de estado compatible."));
     }
@@ -892,7 +921,7 @@ static void render_savestate_modal(const VpUiFrame *f) {
         round_rect(196,146,568,244,16,C(18,28,48,255));
         if (saves) (void)snprintf(label,sizeof(label),"%s",vp_tr(pull?"¿Descargar la partida del juego?":"¿Subir la partida del juego?"));
         else (void)snprintf(label,sizeof(label),vp_tr(pull?"¿Descargar en la ranura %u?":"¿Subir la ranura %u?"),
-            (unsigned)(s->row-1));
+            native?s->native.slot_number[s->row-1]:(unsigned)(s->row-1));
         text(f,VP_TYPE_PAGE_SUBTITLE,220,188,520,primary,label);
         if (overwrite) {
             const VpRemoteState *remote=s->remote_selected<s->remote.count?&s->remote.states[s->remote_selected]:NULL;
@@ -906,7 +935,10 @@ static void render_savestate_modal(const VpUiFrame *f) {
                 (saves?"Reemplazará la partida local. La copia de RomM no cambiará.":
                 "Reemplazará esta ranura local. El estado de RomM no cambiará."):
                 "Se creará una nueva copia en RomM. Las copias anteriores no cambiarán."));
-            if (saves) text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
+            if (native) text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),vp_tr(saves?
+                "Usa el mismo juego y formato. Guarda y cierra el juego primero.":
+                "Usa la misma versión del emulador. Cierra el juego primero."));
+            else if (saves) text(f,VP_TYPE_DESCRIPTION,220,282,520,C(245,165,151,255),
                 vp_tr("Usa el mismo juego y un formato SRAM compatible."));
             else if (pull && s->remote.states[s->remote_selected].emulator[0] &&
                 !vp_states_core_matches(s->remote.states[s->remote_selected].emulator,s->paths.core_id))
@@ -934,7 +966,8 @@ static void render_library_modal(const VpUiFrame *f) {
     const VpItem *item=f->visible_count && f->app->selected_item<f->app->catalog.count?
         &f->app->catalog.items[f->app->selected_item]:NULL;
     bool arcade=item!=NULL && vp_platform_is_arcade(item->platform);
-    bool states=item && item->source==VP_SOURCE_ROMM && item->kind==VP_KIND_ROM && item->installed;
+    /* Main computed these rows with the effective per-ROM launch capabilities. */
+    bool states=item && f->library_modal_rows>(arcade?VP_LIBRARY_ACTIONS_ARCADE_ROWS:VP_LIBRARY_ACTIONS_ROWS);
     const char *title=vp_tr(f->library_modal==VP_LIBRARY_MODAL_ACTIONS?"Acciones del juego":
         f->library_modal==VP_LIBRARY_MODAL_CORES?"Núcleo arcade":"Filtros de biblioteca");
     const char *close_label=vp_tr(f->library_modal==VP_LIBRARY_MODAL_CORES?"Volver":"Cerrar");

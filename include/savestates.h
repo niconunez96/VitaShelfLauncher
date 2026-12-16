@@ -9,6 +9,16 @@
 
 typedef enum { VP_SYNC_STATES, VP_SYNC_SAVES } VpSyncKind;
 
+typedef enum {
+    VP_SYNC_BACKEND_NONE, VP_SYNC_BACKEND_RETROARCH,
+    VP_SYNC_BACKEND_DSVITA, VP_SYNC_BACKEND_AZAHAR
+} VpSyncBackend;
+
+typedef struct {
+    VpSyncBackend backend;
+    bool saves, states;
+} VpSyncSupport;
+
 typedef struct {
     char id[32];
     char name[VP_TEXT];
@@ -17,6 +27,11 @@ typedef struct {
     char screenshot_id[32];
     bool missing;
 } VpRemoteState;
+
+/* Pure launch-profile capabilities; missing local progress is still supported. */
+VpSyncSupport vp_sync_support(const VpItem *item, const VpLaunchConfig *config);
+bool vp_sync_remote_supported(VpSyncBackend backend, VpSyncKind kind,
+                              const VpRemoteState *remote, bool overwrite);
 
 typedef struct {
     VpRemoteState states[VP_STATE_MAX_REMOTE];

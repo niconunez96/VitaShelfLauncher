@@ -36,28 +36,38 @@ Default NDS, 3DS, and Dreamcast launch profiles are included; no INI override is
 
 ## Transfer saves and states with RomM
 
-For an installed RomM game launched through RetroArch, press **Square → Saves & states**.
-The screen opens on **States**. Press **L/R** or tap a tab to switch between **Saves** (in-game progress) and **States** (emulator snapshots). Switching tabs refreshes that mode's list; it does not transfer game data. Tabs are locked during a transfer or confirmation dialog.
+For a supported installed RomM game, press **Square → Saves & states**. Support follows the game's effective launch profile, including per-ROM overrides: RetroArch, DSVita (NDS), and Azahar (3DS) use their own native formats. If neither mode is supported, this action is hidden. Missing local progress does not hide it.
+The screen opens on **States** when supported, otherwise **Saves**. Press **L/R** or tap a tab to switch between **Saves** (in-game progress) and **States** (emulator snapshots). An unsupported tab explains the limitation and cannot refresh or transfer. Switching supported tabs refreshes that mode's list; it does not transfer game data. Tabs are locked during a transfer or confirmation dialog.
 
 If another background task occupies the worker, opening or refreshing a tab retries automatically up to **five times, two seconds apart**. You can leave or switch tabs while waiting. If all attempts are exhausted, **Triangle** remains available to refresh manually and start a new retry cycle. Only starting a list refresh is retried—not failed network requests, uploads, or downloads.
 
 ### In-game saves
 
-1. Save using the game's own save feature, then close RetroArch before transferring.
+1. Save using the game's own save feature, then **close the game before transferring**.
 2. Switch to **Saves**. Select the RomM card and use D-pad left/right to choose a remote save, newest first.
-3. Select the single local **In-game save** card. Press **X** to download into the game's `.srm` path, or **Square** to upload the local save.
-4. Confirm the transfer as described below. Launch the same game and load progress through the game's own menu, not RetroArch's **Load State**.
+3. Select the single local **In-game save** card. Press **X** to replace the local save, or **Square** to upload it.
+4. Confirm the transfer as described below. Launch the same game and load progress through the game's own menu, not a snapshot-loading menu.
 
-This mode uses RomM's **Saves API** and supports raw, single-file RetroArch SRAM. Remote `.srm` and `.sav` files are candidates, **not proof of compatibility**: only pull a file whose game/version and raw save format match. No format conversion is performed. Known compressed containers are rejected; disable RetroArch save-file compression before using this mode. Memory cards, arcade save sets, RTC sidecars, PSP/Adrenaline, and standalone-emulator saves are not transferred.
+This mode uses RomM's **Saves API**. **No format conversion is performed**: the game/version and save format must match. Memory cards, arcade save sets, RTC sidecars, PSP/Adrenaline, Flycast, and other unsupported launch profiles are not transferred.
 
-The local file defaults to `<retroarch_root>/savefiles/<core-name>/<installed-ROM-stem>.srm`, following `savefile_directory`, `savefiles_in_content_dir`, save-file sorting, and core/content overrides. RetroArch defaults `sort_savefiles_enable` to true; an explicit false omits the core folder. A save pull replaces only this file, never a state slot. In-game saves do not have four numbered slots or snapshot previews. Nothing transfers automatically.
+| Profile | In-game save | Snapshot |
+| --- | --- | --- |
+| RetroArch | Raw `.srm` / compatible `.sav`; disable save-file compression. | Existing slots **0–3**, unchanged. |
+| DSVita | `<dsvita_root>/saves/<full-ROM-filename>.sav`, such as `saves/Game.nds.sav`. | `<ROM-parent>/savestates/<ROM-stem>-N.sav`; these are **DSVS snapshots**, not in-game saves despite the shared `.sav` extension. |
+| Azahar | A validated **ZIP** containing this title's `data/00000001` save data, sibling format metadata, and extra data resolvable from the ROM. | `<azahar_root>/states/<16-uppercase-title-id>.<two-digit-slot>.cst`. |
+
+Native roots use the emulator defaults when `dsvita_root` or `azahar_root` is empty; set these keys in VitaShelf's configuration only for a relocated emulator data directory. Native snapshot pages contain at most four cards. Use left/right past the last/first local card, or tap the page arrows, to change pages. The card labels show actual snapshot numbers, not window positions. Changing modes resets to the first page; refreshing keeps the current page and selected remote ID when it is still present.
+
+Azahar resolves the title identity from the installed ROM before locating the title's save folder. The ZIP excludes unrelated titles and system data. Only supported, unambiguous ROM identities and ROM-resolvable extra data can be transferred; an identity-resolution error is different from having no local save. Do not upload an arbitrary emulator root or a ZIP from a different game. Archives are validated before local replacement; there is no general-purpose folder import or emulator-format conversion.
+
+For RetroArch, the local file defaults to `<retroarch_root>/savefiles/<core-name>/<installed-ROM-stem>.srm`, following `savefile_directory`, `savefiles_in_content_dir`, save-file sorting, and core/content overrides. RetroArch defaults `sort_savefiles_enable` to true; an explicit false omits the core folder. A save pull replaces only this file, never a state slot. Remote `.srm` / `.sav` extensions are candidates, **not proof of compatibility**. Known compressed containers are rejected. In-game saves have one local card and no snapshot previews. Nothing transfers automatically.
 
 ### Emulator states
 
 1. Use the D-pad to select the RomM card, then left/right to browse remote states, newest first.
-2. Select one of the four local RetroArch slots, **0–3**.
+2. Select a local snapshot card: RetroArch slots **0–3**, or the actual native snapshot number on the current page.
 3. Press **X** to download the selected remote state into that slot, or **Square** to upload that slot. Confirm the transfer as described below.
-4. Launch the game and use RetroArch's **Load State** on the downloaded slot. To upload new progress, create a state in one of these slots in RetroArch, close the emulator, then return to VitaShelf.
+4. Launch the game and load the downloaded snapshot in its emulator. To upload new progress, create a snapshot, close the game, then return to VitaShelf.
 
 **Triangle** refreshes the list and local files. Tapping a local slot only selects it; use the footer buttons to transfer. Dates and previews are shown when available. Only the newest 32 remote entries are retained in the picker; a `+` indicates additional entries. Unsupported/missing previews use a placeholder.
 
@@ -65,11 +75,11 @@ The local file defaults to `<retroarch_root>/savefiles/<core-name>/<installed-RO
 
 - Downloads ask for **Confirm**, with **Cancel** selected initially.
 - Uploads offer **Overwrite** (selected initially) and **New copy** when the selected remote entry can be replaced. The newest entry is selected by default; browse the RomM card first to target a different entry. The dialog shows the file that **Overwrite** will replace. Press **X** to execute the highlighted choice, or **Circle** to cancel.
-- Without a replaceable entry, uploads ask for **Confirm** to create a new copy, with **Cancel** selected initially. Missing remote files and states from a different core cannot be overwritten; raw `.srm`/`.sav` saves can be overwritten regardless of emulator metadata.
+- Without a replaceable entry, uploads ask for **Confirm** to create a new copy, with **Cancel** selected initially. Missing remote files and states from a different core cannot be overwritten. RetroArch raw `.srm`/`.sav` saves retain their existing emulator-independent matching. Native saves require the native format; native snapshots also require matching emulator metadata, otherwise download and overwrite are disabled.
 
 The launcher reads `ux0:data/retroarch/retroarch.cfg`, including mode-specific directory sorting and core/content overrides. If RetroArch is elsewhere, set `retroarch_root` in VitaShelf's configuration. Unsupported profiles, playlist/multi-disc paths, includes, and ambiguous paths are refused rather than writing to a guessed location.
 
-Use the same ROM and compatible core builds on every device. A matching core name is **not** proof of cross-device state compatibility. Downloads warn about different or unknown cores before confirmation. The emulator still creates/loads states; VitaShelf transfers their bytes without converting formats. Previews require a supported PNG (at most 512×512).
+Use the same ROM and compatible emulator versions on every device. A matching emulator/core name is **not** proof of cross-device snapshot compatibility. RetroArch retains its different/unknown-core confirmation warnings; native snapshots from a different or unknown emulator are marked incompatible rather than offered as a forced download. The emulator still creates/loads states; VitaShelf transfers their bytes without converting formats. Previews require a supported PNG (at most 512×512).
 
 ### Transfer safety
 

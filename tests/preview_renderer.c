@@ -393,6 +393,12 @@ static void check_library_controls(VpUiFrame *frame,VpApp *app,cairo_surface_t *
             assert(!cairo_surface_write_to_png(canvas,path));
         }
     }
+    frame->library_modal=VP_LIBRARY_MODAL_ACTIONS;
+    for (int supported=0;supported<2;supported++) {
+        frame->library_modal_rows=VP_LIBRARY_ACTIONS_ARCADE_ROWS+supported;
+        settle(frame);
+        assert((strstr(frame_text,"Partidas y estados…\n")!=NULL)==(bool)supported);
+    }
     strcpy(app->catalog.items[app->selected_item].platform,saved_platform);
     frame->library_modal_rows=0;
     frame->library_modal=VP_LIBRARY_MODAL_NONE;
@@ -400,6 +406,7 @@ static void check_library_controls(VpUiFrame *frame,VpApp *app,cairo_surface_t *
 
 static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const char *directory) {
     static VpStateScreen screen;
+    screen.support=(VpSyncSupport){VP_SYNC_BACKEND_RETROARCH,true,true};
     screen.ready=true; screen.row=1; screen.remote.count=1;
     strcpy(screen.paths.core_name,"gpSP");
     strcpy(screen.paths.core_id,"gpsp");
@@ -446,6 +453,9 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
     assert(strstr(frame_text,"Partida del juego\n") && strstr(frame_text,"Subir partida\n"));
     assert(strstr(frame_text,"Descargar partida\n") && !strstr(frame_text,"Ranura 3\n"));
     assert(!strstr(frame_text,"Sin vista previa\n"));
+    assert(strstr(frame_text,"En esta Vita — partida del juego\n"));
+    assert(strstr(frame_text,"Guarda y cierra el juego antes de transferir.\n"));
+    assert(!strstr(frame_text,"partida de RetroArch") && !strstr(frame_text,"cierra RetroArch"));
     if (directory) {
         char path[1024]; (void)snprintf(path,sizeof(path),"%s/save-sync.png",directory);
         assert(!cairo_surface_write_to_png(canvas,path));
@@ -462,6 +472,30 @@ static void check_savestate_modal(VpUiFrame *frame,cairo_surface_t *canvas,const
             assert(!cairo_surface_write_to_png(canvas,path));
         }
     }
+    screen.confirm=VP_STATE_OP_NONE;
+    screen.support=(VpSyncSupport){VP_SYNC_BACKEND_AZAHAR,true,true};
+    screen.native.backend=VP_SYNC_BACKEND_AZAHAR;
+    strcpy(screen.paths.slot[0],"fixture/title/data/00000001");
+    strcpy(screen.remote.states[0].name,"Game.zip");
+    strcpy(screen.remote.states[0].emulator,"azahar");
+    settle(frame);
+    assert(strstr(frame_text,"ZIP\n") && !strstr(frame_text,"SRAM") && !strstr(frame_text,".srm"));
+    assert(!strstr(frame_text,"RetroArch"));
+    screen.kind=VP_SYNC_STATES;
+    screen.native.page=1; screen.native.count=2; screen.native.total=6;
+    screen.native.slot_number[0]=8; screen.native.slot_number[1]=12;
+    strcpy(screen.remote.states[0].name,"Game.cst");
+    strcpy(screen.remote.states[0].emulator,"dsvita");
+    settle(frame);
+    assert(strstr(frame_text,"Página 2 de 2\n"));
+    assert(strstr(frame_text,"Ranura 8\n") && strstr(frame_text,"Ranura 12\n"));
+    assert(!strstr(frame_text,"Ranura 0\n") && !strstr(frame_text,"Ranura 3\n"));
+    assert(strstr(frame_text,"Emulador o formato de estado incompatible.\n"));
+    screen.support.states=false;
+    settle(frame);
+    assert(strstr(frame_text,"no admite estados"));
+    assert(!strstr(frame_text,"Descargar estado\n") && !strstr(frame_text,"Actualizar\n"));
+    assert(!strstr(frame_text,"Ranura 8\n") && !strstr(frame_text,"RetroArch"));
     frame->states=NULL; frame->library_modal=VP_LIBRARY_MODAL_NONE;
 }
 

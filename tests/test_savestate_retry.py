@@ -18,6 +18,14 @@ PREFIX = r'''
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#define SCE_CTRL_CROSS 1U
+#define SCE_CTRL_SQUARE 2U
+#define SCE_CTRL_TRIANGLE 4U
+#define SCE_CTRL_CIRCLE 8U
+#define SCE_CTRL_LEFT 16U
+#define SCE_CTRL_RIGHT 32U
+#define SCE_CTRL_LTRIGGER 64U
+#define SCE_CTRL_RTRIGGER 128U
 static VpApp app;
 static VpStateScreen state_screen;
 static VpItem state_item;
@@ -29,7 +37,8 @@ static VpRommConnection romm_connection;
 static VpLaunchConfig launch_config;
 static VpDownloadQueue download_queue;
 static unsigned long integration_revision=1;
-static char retroarch_root[VP_STATE_PATH],steamgrid_api_key[VP_TEXT],romm_pair_code[VP_TEXT];
+static char retroarch_root[VP_STATE_PATH],dsvita_root[VP_STATE_PATH],azahar_root[VP_STATE_PATH];
+static char steamgrid_api_key[VP_TEXT],romm_pair_code[VP_TEXT];
 static VpConnectionState steamgrid_state,image_service_state;
 static bool romm_check_pending,local_scan_pending,state_textures_dirty;
 static bool catalog_view_cache_dirty,cover_cache_dirty;
@@ -74,13 +83,79 @@ static void finish(void) { assert(running==1);background_job.completed=true;back
 '''
 CASES = r'''
 int main(int argc,char **argv) {
-    assert(argc==2);vp_language_set(VP_LANG_EN);
+    assert(argc==2);vp_language_set(VP_LANG_EN);vp_launch_config_init(&launch_config);
     app.catalog.count=1;strcpy(app.catalog.items[0].id,"romm:7");state_item=app.catalog.items[0];
     state_screen.kind=VP_SYNC_STATES;state_screen.generation=3;romm_connection.revision=7;
+    state_screen.support=(VpSyncSupport){VP_SYNC_BACKEND_RETROARCH,true,true};
     library_modal=VP_LIBRARY_MODAL_SAVESTATES;
     strcpy(romm_config.base_url,"https://fixture.invalid");strcpy(romm_config.token,"fixture");
     download_queue.count=1;strcpy(download_queue.entries[0].item.id,"romm:8");
     download_queue.entries[0].state=VP_DOWNLOAD_PENDING;
+    if (!strcmp(argv[1],"touch")) {
+        state_screen.support=(VpSyncSupport){VP_SYNC_BACKEND_DSVITA,true,true};
+        state_screen.ready=true;state_screen.row=1;
+        state_screen.native.count=1;state_screen.native.total=1;
+        VpUiRect r=vp_ui_state_slot(1);
+        assert(!sync_touch(r.x,r.y) && state_screen.row==1);
+        state_screen.native.count=4;state_screen.native.total=5;
+        r=vp_ui_state_page(1);
+        assert(sync_touch(r.x,r.y)==SCE_CTRL_RIGHT && state_screen.row==4);
+        assert(vp_state_screen_input(&state_screen,VP_STATE_INPUT_RIGHT)==VP_STATE_OP_LIST);
+        assert(state_screen.native.page==1 && state_screen.row==1);
+        state_screen.native.count=1;state_screen.ready=true;
+        assert(!sync_touch(r.x,r.y) && state_screen.native.page==1);
+        r=vp_ui_state_page(0);
+        assert(sync_touch(r.x,r.y)==SCE_CTRL_LEFT);
+        assert(vp_state_screen_input(&state_screen,VP_STATE_INPUT_LEFT)==VP_STATE_OP_LIST);
+        assert(state_screen.native.page==0);
+        state_screen.support.states=false;state_screen.row=1;
+        for (int x=200;x<782;x+=100) assert(!sync_touch(x,488));
+        assert(state_screen.row==1 && !state_screen.busy && !launches && !promotions);
+        r=vp_ui_state_tab(0);
+        assert(sync_touch(r.x,r.y)==SCE_CTRL_LTRIGGER);
+        state_screen.support=(VpSyncSupport){VP_SYNC_BACKEND_RETROARCH,true,true};
+        state_screen.ready=true;
+        r=vp_ui_state_slot(3);
+        assert(!sync_touch(r.x,r.y) && state_screen.row==4);
+        assert(sync_touch(220,488)==SCE_CTRL_CROSS);
+        puts("touch: PASS");return 0;
+    }
+    if (!strcmp(argv[1],"capabilities")) {
+        VpItem *item=&app.catalog.items[0];
+        item->source=VP_SOURCE_ROMM;item->kind=VP_KIND_ROM;item->installed=true;
+        strcpy(item->remote_id,"7");strcpy(item->platform,"nds");
+        strcpy(item->launch_target,"fixture/Game.nds");
+        library_modal=VP_LIBRARY_MODAL_ACTIONS;
+        assert(item_has_savestates(item) && library_modal_rows()==4);
+        assert(vp_launch_config_set(&launch_config,"rom.7","OTHER"));
+        assert(!item_has_savestates(item) && library_modal_rows()==3);
+        assert(vp_launch_config_remove(&launch_config,"rom.7"));
+        assert(item_has_savestates(item) && library_modal_rows()==4);
+        item->installed=false;
+        assert(!item_has_savestates(item) && library_modal_rows()==3);
+        assert(!launches && !promotions);puts("capabilities: PASS");return 0;
+    }
+    if (!strcmp(argv[1],"unsupported")) {
+        state_screen.support=(VpSyncSupport){VP_SYNC_BACKEND_DSVITA,true,false};
+        VpStateTask old=background_job.states;VpDownloadQueue queue=download_queue;
+        for (int op=VP_STATE_OP_LIST;op<=VP_STATE_OP_PREVIEW;op++)
+            assert(!state_job_start((VpStateOperation)op));
+        assert(!launches && !promotions && !state_screen.busy && !state_retry.active);
+        assert(!memcmp(&old,&background_job.states,sizeof old));
+        assert(!memcmp(&queue,&download_queue,sizeof queue));
+        puts("unsupported: PASS");return 0;
+    }
+    if (!strcmp(argv[1],"native-page")) {
+        state_screen.support=(VpSyncSupport){VP_SYNC_BACKEND_AZAHAR,true,true};
+        state_screen.native.backend=VP_SYNC_BACKEND_AZAHAR;
+        state_screen.native.page=2;state_screen.native.count=3;state_screen.native.title_id=42;
+        strcpy(dsvita_root,"fixture/dsvita");strcpy(azahar_root,"fixture/azahar");
+        assert(state_job_start(VP_STATE_OP_LIST));
+        assert(background_job.states.native.page==2 && background_job.states.native.title_id==42);
+        assert(!strcmp(background_job.states.dsvita_root,dsvita_root));
+        assert(!strcmp(background_job.states.azahar_root,azahar_root));
+        assert(launches==1 && !promotions);puts("native-page: PASS");return 0;
+    }
     if (!strcmp(argv[1],"ordinary")) {
         request_romm_check();assert(start_next_download());
         printf("validate:%d:%d:%d\n",background_job.kind,romm_check_pending,romm_connection.state);
@@ -217,22 +292,29 @@ class SavestateRetryTest(unittest.TestCase):
         retry = source[source.index("#define VP_STATE_RETRY_LIMIT"):
                        source.index("} state_retry;") + len("} state_retry;")]
         functions = "".join(body(name) for name in (
+            "item_has_savestates", "library_modal_rows",
             "background_job_label", "background_job_active_label", "sync_job_title",
             "request_romm_check", "background_job_start", "start_pending_romm_pairing",
             "state_job_start", "state_job_publish", "request_user_job", "start_pending_user_job",
             "request_romm_pairing", "start_next_download", "background_job_poll", "state_job_retry_poll"))
+        touch_start = source.index("        if (library_modal==VP_LIBRARY_MODAL_SAVESTATES) {",
+                                   source.index("static unsigned int touch_navigation_pressed("))
+        touch_end = source.index("\n        float progress", touch_start)
+        functions += ("static unsigned int sync_touch(int x,int y) { int slot;\n" +
+                      source[touch_start:touch_end] + "\nreturn 0;\n}\n")
         with tempfile.TemporaryDirectory(prefix="state-retry-") as directory:
             binary = Path(directory) / "probe"
             subprocess.run([
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-pthread",
                 "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c",
                 "src/core/savestates.c", "src/core/vita_titles.c", "src/vita/savestate_session.c",
-                "src/core/i18n.c", "-o", str(binary)],
+                "src/core/i18n.c", "src/vita/ui_presentation.c", "-lm", "-o", str(binary)],
                 input=PREFIX + types + retry + STUBS + functions + CASES,
                 text=True, cwd=ROOT, check=True)
             for case in ("ordinary", "terminal", "chain", "cancel", "reopen", "exhaust", "explicit",
                          "late", "launch-fail", "refuse-push", "refuse-pull", "stale-item", "stale-server",
-                         "stale-kind", "stale-generation", "stale-empty", "manual-reset", "save"):
+                          "stale-kind", "stale-generation", "stale-empty", "manual-reset", "save",
+                          "unsupported", "native-page", "capabilities", "touch"):
                 expected = {
                     "ordinary": "validate:3:0:1\ndownload:1:2\n"
                                 "RomM redemption queued: game download\n"

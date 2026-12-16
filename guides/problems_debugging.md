@@ -14,7 +14,25 @@ Start with the symptom below. Detailed TLS capture is optional and should be ena
 | 3DS or Dreamcast will not launch | Install the correct launcher and use a supported single-file ROM. [Game preparation](initialize_games.md). |
 | A title is missing | Check hidden/downloaded-only filters. The library has a 256-entry limit; installed Vita titles take priority. |
 
-## A downloaded state appears in several slots
+## Native saves or snapshots do not transfer
+
+**Save and close the game first.** Keep a backup before replacing progress, and match the ROM and emulator version on both devices. VitaShelf does not convert save or snapshot formats.
+
+| Symptom | Check |
+| --- | --- |
+| No **Saves & states** action | The installed game's effective launch profile must support at least one mode. Unsupported profiles are hidden; a missing save alone does not hide the action. |
+| A tab says it is unsupported | Use the supported tab. Refresh, touch, and transfer controls are unavailable for the unsupported mode. |
+| DSVita save appears empty | Check `<dsvita_root>/saves/<full-ROM-filename>.sav`, including the ROM extension (`Game.nds.sav`). Do not substitute a `savestates/Game-N.sav` snapshot: it has a different format. |
+| Azahar identity/path error | Use a supported single-file ROM with a resolvable title identity and the correct emulator root. The launcher refuses to guess a title or unrelated extra-data directory. This is not the same as no local progress. |
+| Azahar remote save rejected | Use this title's validated save ZIP, including data, sibling format metadata, and ROM-resolvable extra data. A raw SRAM file or whole-emulator archive is not supported. |
+| Native snapshot marked incompatible | Check the native extension and emulator metadata. Matching emulator names still require compatible versions; unknown or different emulators cannot be forced through. |
+| Snapshot number is not visible | Native snapshots are paged four at a time. Move left/right across a local-page edge or tap a page arrow. Labels show actual slot numbers. RetroArch remains slots 0–3. |
+
+If a transfer reports a replacement/recovery error, **do not retry immediately**. Close the game, preserve `.vp-recovery` files or directories, and restore the original targets in VitaShell before retrying. Azahar replacements cover the title's main save and any included extra data together; do not restore only half of a recovery set. Never delete a recovery copy until the game loads the expected progress.
+
+If an upload's outcome is unknown, refresh RomM before submitting again; the server may already have accepted it. Transfers are not automatically retried. See [native paths and transfer steps](initialize_games.md#transfer-saves-and-states-with-romm).
+
+## A downloaded RetroArch state appears in several slots
 
 Slots 0–3 use separate files: `<game>.state`, `<game>.state1`,
 `<game>.state2`, and `<game>.state3`, with matching `.png` previews.

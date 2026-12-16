@@ -48,6 +48,8 @@ if(DEFINED ENV{VITASDK})
     src/vita/ui_renderer.c
     src/vita/vita_backend.c
     src/vita/savestate_store.c
+    src/vita/native_save_store.c
+    src/vita/native_save_archive.c
     src/vita/savestate_http.c
     src/vita/savestate_session.c
     src/vita/savestate_sync.c

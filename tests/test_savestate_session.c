@@ -6,6 +6,11 @@
 int main(void) {
     static VpStateScreen screen;
     vp_state_screen_init(&screen);
+    /* An unconfigured/unsupported screen must never admit a list or transfer. */
+    assert(vp_state_screen_local_count(&screen)==0);
+    for (int input=VP_STATE_INPUT_UP;input<=VP_STATE_INPUT_NEXT_TAB;input++)
+        assert(vp_state_screen_input(&screen,(VpStateInput)input)==VP_STATE_OP_NONE);
+    screen.support=(VpSyncSupport){VP_SYNC_BACKEND_RETROARCH,true,true};
     strcpy(screen.paths.core_id,"gpsp");
     screen.row=1;
     assert(vp_state_screen_input(&screen,VP_STATE_INPUT_PUSH)==VP_STATE_OP_NONE);
@@ -95,6 +100,48 @@ int main(void) {
     screen.busy=false;
     assert(vp_state_screen_input(&screen,VP_STATE_INPUT_PREVIOUS_TAB)==VP_STATE_OP_LIST);
     assert(screen.kind==VP_SYNC_STATES && vp_state_screen_local_count(&screen)==4);
+    /* Native windows preserve capabilities/identity, but reset paging on tab change. */
+    vp_state_screen_init(&screen);
+    screen.support=(VpSyncSupport){VP_SYNC_BACKEND_DSVITA,true,true};
+    screen.native.backend=VP_SYNC_BACKEND_DSVITA;
+    screen.native.title_id=42;
+    screen.native.count=4; screen.native.total=7;
+    screen.native.slot_number[0]=1; screen.native.slot_number[3]=4;
+    screen.row=4; screen.generation=20;
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_RIGHT)==VP_STATE_OP_LIST);
+    assert(screen.native.page==1 && screen.row==1 && screen.generation==21);
+    screen.native.count=3;
+    screen.row=3;
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_RIGHT)==VP_STATE_OP_NONE);
+    assert(screen.row==1 && screen.native.page==1);
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_LEFT)==VP_STATE_OP_LIST);
+    assert(screen.native.page==0 && screen.row==4 && screen.generation==22);
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_NEXT_TAB)==VP_STATE_OP_LIST);
+    assert(screen.kind==VP_SYNC_SAVES && screen.native.page==0 && screen.native.title_id==42);
+    assert(screen.support.backend==VP_SYNC_BACKEND_DSVITA && screen.support.states);
+    screen.support.states=false;
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_NEXT_TAB)==VP_STATE_OP_NONE);
+    assert(screen.kind==VP_SYNC_STATES && screen.native.page==0);
+    assert(vp_state_screen_local_count(&screen)==0);
+    screen.local[0].exists=true; screen.remote.count=1; screen.row=1;
+    strcpy(screen.remote.states[0].name,"Game.sav");
+    assert(!vp_state_screen_can_pull(&screen) && !vp_state_screen_can_overwrite(&screen));
+    for (int input=VP_STATE_INPUT_UP;input<=VP_STATE_INPUT_REFRESH;input++) {
+        assert(vp_state_screen_input(&screen,(VpStateInput)input)==VP_STATE_OP_NONE);
+        assert(screen.confirm==VP_STATE_OP_NONE && screen.native.page==0 && screen.local[0].exists);
+    }
+    assert(vp_state_screen_input(&screen,VP_STATE_INPUT_NEXT_TAB)==VP_STATE_OP_LIST);
+    assert(screen.kind==VP_SYNC_SAVES && screen.native.title_id==42);
+    screen.support.states=true;
+    screen.kind=VP_SYNC_STATES; screen.native.count=1; screen.row=1;
+    screen.remote.count=1;
+    strcpy(screen.remote.states[0].name,"Game-1.sav");
+    strcpy(screen.remote.states[0].emulator,"azahar");
+    assert(!vp_state_screen_can_pull(&screen) && !vp_state_screen_can_overwrite(&screen));
+    strcpy(screen.remote.states[0].emulator,"dsvita");
+    assert(vp_state_screen_can_pull(&screen) && vp_state_screen_can_overwrite(&screen));
+    screen.remote.states[0].emulator[0]=0;
+    assert(!vp_state_screen_can_pull(&screen) && !vp_state_screen_can_overwrite(&screen));
     puts("savestate confirmation, selection and stale-result rules: PASS");
     return 0;
 }

@@ -2,6 +2,7 @@
 #define VP_SAVESTATE_SYNC_H
 
 #include "savestate_store.h"
+#include "native_save_store.h"
 
 typedef enum {
     VP_STATE_OP_NONE, VP_STATE_OP_LIST, VP_STATE_OP_PULL, VP_STATE_OP_PUSH, VP_STATE_OP_PREVIEW
@@ -15,6 +16,8 @@ typedef enum {
 /* UI-owned; a background task never writes this object. */
 typedef struct {
     VpSyncKind kind;
+    VpSyncSupport support;
+    VpNativeSave native;
     VpStatePaths paths;
     VpLocalState local[VP_STATE_SLOTS];
     VpStateList remote;
@@ -35,6 +38,10 @@ typedef struct {
     unsigned long long nonce;
     VpLaunchConfig launches;
     char retroarch_root[VP_STATE_PATH];
+    char dsvita_root[VP_STATE_PATH];
+    char azahar_root[VP_STATE_PATH];
+    VpNativeSave native;
+    VpNativeStage native_stage;
     VpStatePaths paths;
     VpLocalState local[VP_STATE_SLOTS];
     VpStateList remote;

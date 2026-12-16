@@ -32,6 +32,7 @@ static VpRommConfig romm_config;
 static VpHomebrewConfig homebrew_config;
 static VpLaunchConfig launch_config;
 static char retroarch_root[512]="ux0:data/retroarch";
+static char dsvita_root[512]="ux0:data/dsvita",azahar_root[512]="ux0:data/azahar";
 static char steamgrid_api_key[VP_TEXT];
 static char active_theme[VP_TEXT]="default";
 static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
@@ -195,6 +196,7 @@ static VpRommConfig romm_config;
 static VpHomebrewConfig homebrew_config;
 static VpLaunchConfig launch_config;
 static char retroarch_root[512]="ux0:data/retroarch";
+static char dsvita_root[512]="ux0:data/dsvita",azahar_root[512]="ux0:data/azahar";
 static char steamgrid_api_key[VP_TEXT];
 static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
 static VpApp app;
@@ -215,7 +217,8 @@ int main(void) {
           "image_proxy_url=http://127.0.0.1:2/image\nhomebrew_catalog=http://127.0.0.1:3/catalog\n"
            "steamgriddb_api_key=steamgrid-fixture\nactive_theme=default\nactive_view=list\nlaunch_psx=RETROVITA:pcsx_rearmed\n"
              "launch_rom.42=RETROVITA:app0:/mame2000_libretro.self\n"
-               "tls_debug=1\ntls12=0\nhttp_debug=1\nlanguage=en\nretroarch_root=uma0:data/retroarch\n",file);
+               "tls_debug=1\ntls12=0\nhttp_debug=1\nlanguage=en\nretroarch_root=uma0:data/retroarch\n"
+               "dsvita_root=uma0:data/dsvita\nazahar_root=uma0:data/azahar\n",file);
 
     assert(!fclose(file));
     vp_launch_config_init(&launch_config);
@@ -224,6 +227,7 @@ int main(void) {
     assert(vp_language_current()==VP_LANG_EN);
     assert(app.active_view==VP_VIEW_LIST); /* user view wins over the theme default */
     assert(!strcmp(retroarch_root,"uma0:data/retroarch"));
+    assert(!strcmp(dsvita_root,"uma0:data/dsvita") && !strcmp(azahar_root,"uma0:data/azahar"));
     assert(ui_preferences.wallpaper==0 && ui_preferences.text_color==VP_UI_TEXT_COLOR_WHITE && ui_preferences.animated);
     assert(vp_ui_preferences_set(&ui_preferences,"ui_wallpaper","violet"));
     assert(vp_ui_preferences_set(&ui_preferences,"ui_text_color","dark"));
@@ -243,6 +247,7 @@ int main(void) {
     assert(!strcmp(romm_config.token,"test-fixture"));
     assert(!strcmp(steamgrid_api_key,"steamgrid-fixture"));
     assert(!strcmp(retroarch_root,"uma0:data/retroarch"));
+    assert(!strcmp(dsvita_root,"uma0:data/dsvita") && !strcmp(azahar_root,"uma0:data/azahar"));
     assert(!strcmp(romm_config.image_proxy_url,"http://127.0.0.1:2/image"));
     assert(!strcmp(homebrew_config.catalog_url,"http://127.0.0.1:3/catalog"));
     const VpLaunchProfile *profile=vp_launch_config_find(&launch_config,"psx");
@@ -636,7 +641,8 @@ int main(void) {
             subprocess.run(
                 ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                  "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c",
-                  "src/vita/ui_presentation.c", "src/core/i18n.c", "-lm", "-pthread", "-o", str(probe)],
+                  "src/vita/ui_presentation.c", "src/vita/savestate_session.c", "src/core/savestates.c",
+                  "src/core/i18n.c", "-lm", "-pthread", "-o", str(probe)],
                 cwd=ROOT, input=prefix + handler + touch + suffix, text=True, check=True,
             )
             subprocess.run([str(probe)], check=True, timeout=5)

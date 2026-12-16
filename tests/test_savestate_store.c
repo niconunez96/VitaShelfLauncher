@@ -131,6 +131,14 @@ int main(void) {
     bytes("slot","next"); bytes("slot.png","keep image"); bytes("slot.rtc","keep clock");
     put("stage","#RZIPv compressed");
     assert(!vp_save_install("stage","slot")); bytes("slot","next");
+    put("stage","DSVS snapshot");
+    assert(!vp_save_file_raw("stage") && !vp_save_install("stage","slot"));
+    bytes("stage","DSVS snapshot"); bytes("slot","next");
+    bytes("slot.png","keep image"); bytes("slot.rtc","keep clock");
+    put("stage","CST\033 snapshot");
+    assert(!vp_save_file_raw("stage") && !vp_save_install("stage","slot"));
+    bytes("stage","CST\033 snapshot"); bytes("slot","next");
+    assert(access("slot.vp-recovery",F_OK));
     assert(!remove("slot.png")); assert(!remove("slot.rtc"));
     assert(!remove("stage")); assert(!remove("slot"));
     assert(!remove("retroarch.cfg"));

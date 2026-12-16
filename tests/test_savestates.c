@@ -10,7 +10,50 @@ static void invalid(const char *json) {
     assert(list.count == 0 && !list.truncated && !list.states[0].id[0]);
 }
 
+static void capabilities(void) {
+    VpItem item={0}; VpLaunchConfig config; VpSyncSupport support;
+    VpRemoteState remote={0};
+    vp_launch_config_init(&config);
+    item.source=VP_SOURCE_ROMM; item.kind=VP_KIND_ROM; item.installed=true;
+    strcpy(item.remote_id,"7"); strcpy(item.platform,"nds");
+    support=vp_sync_support(&item,&config);
+    assert(support.backend==VP_SYNC_BACKEND_DSVITA && support.saves && support.states);
+    strcpy(item.platform,"n3ds"); support=vp_sync_support(&item,&config);
+    assert(support.backend==VP_SYNC_BACKEND_AZAHAR && support.saves && support.states);
+    assert(vp_launch_config_set(&config,"rom.7","DSVITA000"));
+    assert(vp_sync_support(&item,&config).backend==VP_SYNC_BACKEND_NONE);
+    strcpy(item.platform,"nds"); assert(vp_sync_support(&item,&config).states);
+    assert(vp_launch_config_set(&config,"rom.7","OTHER"));
+    assert(!vp_sync_support(&item,&config).saves);
+    assert(vp_launch_config_remove(&config,"rom.7"));
+    item.multi_file=true; assert(!vp_sync_support(&item,&config).states);
+    item.multi_file=false; item.installed=false; assert(!vp_sync_support(&item,&config).saves);
+    item.installed=true; strcpy(item.platform,"psp"); assert(!vp_sync_support(&item,&config).states);
+    strcpy(item.platform,"gba"); support=vp_sync_support(&item,&config);
+    assert(support.backend==VP_SYNC_BACKEND_RETROARCH && support.saves && support.states);
+    strcpy(item.platform,"psx"); support=vp_sync_support(&item,&config);
+    assert(support.states && !support.saves);
+    strcpy(item.platform,"cps3"); support=vp_sync_support(&item,&config);
+    assert(support.states && !support.saves);
+    assert(!vp_states_core_matches("dsvita","dsvita"));
+    strcpy(remote.name,"Game.sav"); strcpy(remote.emulator,"dsvita");
+    assert(vp_sync_remote_supported(VP_SYNC_BACKEND_DSVITA,VP_SYNC_STATES,&remote,true));
+    strcpy(remote.emulator,"gpsp");
+    assert(!vp_sync_remote_supported(VP_SYNC_BACKEND_DSVITA,VP_SYNC_STATES,&remote,true));
+    remote.emulator[0]=0;
+    assert(!vp_sync_remote_supported(VP_SYNC_BACKEND_DSVITA,VP_SYNC_STATES,&remote,false));
+    assert(!vp_sync_remote_supported(VP_SYNC_BACKEND_DSVITA,VP_SYNC_STATES,&remote,true));
+    strcpy(remote.name,"Game.cst"); strcpy(remote.emulator,"Azahar");
+    assert(vp_sync_remote_supported(VP_SYNC_BACKEND_AZAHAR,VP_SYNC_STATES,&remote,true));
+    strcpy(remote.name,"Game.zip");
+    assert(vp_sync_remote_supported(VP_SYNC_BACKEND_AZAHAR,VP_SYNC_SAVES,&remote,true));
+    assert(!vp_sync_remote_supported(VP_SYNC_BACKEND_RETROARCH,VP_SYNC_SAVES,&remote,false));
+    strcpy(remote.name,"../Game.zip");
+    assert(!vp_sync_remote_supported(VP_SYNC_BACKEND_AZAHAR,VP_SYNC_SAVES,&remote,false));
+}
+
 int main(void) {
+    capabilities();
     VpStateList list;
     VpItem item = {0};
     char url[1024], name[VP_TEXT], many[16000], truncated[1024];

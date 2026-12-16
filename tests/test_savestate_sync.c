@@ -11,6 +11,8 @@
 static int downloads,uploads,updates,preview_requests;
 static bool transfer_ok=true;
 static bool save_mode;
+static const char *native_core, *native_extension, *native_download;
+static bool expect_image;
 static const char *download_bytes="remote bytes";
 static size_t download_len;
 static const unsigned char preview_png[]={
@@ -49,6 +51,12 @@ bool vp_states_http_download(const VpRommConfig *c,const char *url,const char *p
     (void)snprintf(expected,sizeof(expected),"%s/api/%s/9/content",c->base_url,save_mode?"saves":"states");
     assert(!strcmp(url,expected));
     if (transfer_ok) {
+        if (native_download) {
+            unsigned char buffer[4096]; size_t n;
+            FILE *in=fopen(native_download,"rb"),*out=fopen(path,"wb"); assert(in && out);
+            while ((n=fread(buffer,1,sizeof(buffer),in))) assert(fwrite(buffer,1,n,out)==n);
+            assert(!ferror(in) && !fclose(in) && !fclose(out)); return true;
+        }
         size_t n=download_len?download_len:strlen(download_bytes);
         FILE *f=fopen(path,"wb"); assert(f);
         assert(fwrite(download_bytes,1,n,f)==n); assert(!fclose(f));
@@ -58,6 +66,16 @@ bool vp_states_http_download(const VpRommConfig *c,const char *url,const char *p
 bool vp_saves_http_upload(const VpRommConfig *c,const char *url,const char *source,const char *name,
                            char *out,size_t cap,char *err,size_t ecap) {
     (void)c;(void)err;(void)ecap; uploads++;
+    if (native_core) {
+        char expected[512];
+        assert(snprintf(expected,sizeof(expected),"https://fixture.invalid/romm/api/saves?rom_id=7&emulator=%s",native_core)<(int)sizeof(expected));
+        assert(!strcmp(url,expected));
+        assert(snprintf(expected,sizeof(expected),"Game-12345.%s",native_extension)<(int)sizeof(expected));
+        assert(!strcmp(name,expected));
+        if (!strcmp(native_extension,"sav")) expect(source,"remote bytes");
+        else { FILE *f=fopen(source,"rb"); char magic[2]; assert(f && fread(magic,1,2,f)==2 && !memcmp(magic,"PK",2) && !fclose(f)); }
+        (void)snprintf(out,cap,"{\"id\":10}"); return transfer_ok;
+    }
     assert(!strcmp(url,"https://fixture.invalid/romm/api/saves?rom_id=7&emulator=gpsp"));
     assert(!strcmp(name,"Game-12345.srm")); expect(source,"remote bytes");
     (void)snprintf(out,cap,"{\"id\":10}"); return transfer_ok;
@@ -65,6 +83,20 @@ bool vp_saves_http_upload(const VpRommConfig *c,const char *url,const char *sour
 bool vp_states_http_upload(const VpRommConfig *c,const char *url,const char *source,const char *name,
                             const char *image,char *out,size_t cap,char *err,size_t ecap) {
     (void)c;(void)err;(void)ecap; uploads++;
+    if (native_core) {
+        char expected[512];
+        assert(snprintf(expected,sizeof(expected),"https://fixture.invalid/romm/api/states?rom_id=7&emulator=%s",native_core)<(int)sizeof(expected));
+        assert(!strcmp(url,expected));
+        assert(snprintf(expected,sizeof(expected),"Game-12345.%s",native_extension)<(int)sizeof(expected));
+        assert(!strcmp(name,expected) && !!image[0]==expect_image);
+        if (expect_image) {
+            FILE *f=fopen(image,"rb"); unsigned char bytes[sizeof(preview_png)]; assert(f);
+            assert(fread(bytes,1,sizeof(bytes),f)==sizeof(bytes) && !memcmp(bytes,preview_png,sizeof(bytes)) && !fclose(f));
+        }
+        FILE *f=fopen(source,"rb"); unsigned char bytes[512]; assert(f);
+        assert(fread(bytes,1,sizeof(bytes),f)==download_len && !memcmp(bytes,download_bytes,download_len) && !fclose(f));
+        (void)snprintf(out,cap,"{\"id\":10}"); return transfer_ok;
+    }
     assert(!strcmp(url,"https://fixture.invalid/romm/api/states?rom_id=7&emulator=gpsp"));
     assert(!strcmp(name,"Game-12345.state") && !image[0]); expect(source,"remote bytes");
     (void)snprintf(out,cap,"{\"id\":10}"); return transfer_ok;
@@ -83,13 +115,103 @@ bool vp_states_http_update(const VpRommConfig *c,const char *url,const char *sou
     assert(!strcmp(name,"remote.state") && !image[0]); expect(source,"remote bytes");
     (void)snprintf(out,cap,"{\"id\":9}"); return transfer_ok;
 }
+static void binary(const char *path,const void *bytes,size_t n) {
+    assert(vp_state_prepare_parent(path)); FILE *f=fopen(path,"wb"); assert(f);
+    assert(fwrite(bytes,1,n,f)==n && !fclose(f));
+}
+static void native_workers(const char *root,VpStateTask *task,const VpRommConfig *config,VpItem *item) {
+    static const unsigned char ds[]={'D','S','V','S',3,0,0,0,0,0,0,3,0};
+    unsigned char rom[0xa00]={0},cst[257]={0};
+    char path[VP_STATE_PATH],archive[VP_STATE_PATH],staged[VP_STATE_PATH],metadata_bytes[16]={0};
+    unsigned long long title=0x0004000000123400ULL;
+    memset(task,0,sizeof(*task)); vp_launch_config_init(&task->launches);
+    strcpy(task->dsvita_root,root); strcpy(task->azahar_root,root); task->nonce=12345;
+    strcpy(item->platform,"nds");
+    assert(snprintf(item->launch_target,sizeof(item->launch_target),"%s/native/Game.nds",root)<(int)sizeof(item->launch_target));
+    binary(item->launch_target,"rom",3);
+    native_core="dsvita"; native_extension="sav"; save_mode=false;
+    metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"remote.sav\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"dsvita\"}]";
+    task->operation=VP_STATE_OP_LIST;
+    assert(vp_state_task_run(task,config,item) && task->native.backend==VP_SYNC_BACKEND_DSVITA && task->native.count==1);
+    assert(task->native.slot_number[0]==1 && !task->local[0].exists);
+    task->selected=task->remote.states[0]; task->operation=VP_STATE_OP_PULL;
+    download_bytes=(const char *)ds; download_len=sizeof(ds);
+    assert(vp_state_task_run(task,config,item) && !task->local[0].exists);
+    assert(access(task->paths.slot[0],F_OK));
+    vp_state_task_discard(task); assert(access(task->paths.slot[0],F_OK));
+    assert(vp_state_task_run(task,config,item) && vp_state_task_commit(task));
+    assert(task->local[0].exists && task->local[0].size==sizeof(ds));
+    task->operation=VP_STATE_OP_PUSH; assert(vp_state_task_run(task,config,item));
+    assert(snprintf(path,sizeof(path),"%s.png",task->paths.slot[0])<(int)sizeof(path));
+    binary(path,preview_png,sizeof(preview_png)); expect_image=true;
+    assert(vp_state_task_run(task,config,item)); expect_image=false; assert(!remove(path));
+    task->overwrite=true; strcpy(task->selected.emulator,"gpsp");
+    int prior_updates=updates;
+    assert(!vp_state_task_run(task,config,item) && updates==prior_updates);
+    task->overwrite=false;
+    int before=downloads;
+    task->operation=VP_STATE_OP_PULL; strcpy(task->selected.emulator,"azahar");
+    assert(!vp_state_task_run(task,config,item) && downloads==before);
+    strcpy(task->selected.emulator,"dsvita"); download_bytes="battery"; download_len=7;
+    assert(!vp_state_task_run(task,config,item) && !task->staging[0]);
+    task->kind=VP_SYNC_SAVES; save_mode=true; task->operation=VP_STATE_OP_LIST;
+    assert(vp_state_task_run(task,config,item) && !task->local[0].exists);
+    task->selected=task->remote.states[0]; task->operation=VP_STATE_OP_PULL;
+    download_bytes=(const char *)ds; download_len=sizeof(ds);
+    assert(!vp_state_task_run(task,config,item) && access(task->paths.slot[0],F_OK));
+    download_bytes="remote bytes"; download_len=0;
+    assert(vp_state_task_run(task,config,item) && vp_state_task_commit(task));
+    task->operation=VP_STATE_OP_PUSH; assert(vp_state_task_run(task,config,item));
+    strcpy(item->platform,"3ds");
+    assert(snprintf(item->launch_target,sizeof(item->launch_target),"%s/native/Game.cxi",root)<(int)sizeof(item->launch_target));
+    memcpy(rom+0x100,"NCCH",4); rom[0x104]=5; rom[0x181]=4; rom[0x18f]=4;
+    for (unsigned i=0;i<8;i++) { rom[0x118+i]=(unsigned char)(title>>(i*8)); rom[0x3c8+i]=rom[0x118+i]; rom[0x400+i]=rom[0x118+i]; }
+    rom[0x430]=0x34; rom[0x431]=0x12; binary(item->launch_target,rom,sizeof(rom));
+    native_core="azahar"; native_extension="cst"; save_mode=false;
+    task->kind=VP_SYNC_STATES; task->operation=VP_STATE_OP_LIST; task->native.page=2;
+    metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"remote.cst\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"azahar\"}]";
+    assert(vp_state_task_run(task,config,item) && task->native.count==1 && task->native.slot_number[0]==9);
+    memcpy(cst,"CST\033",4); memcpy(cst+4,rom+0x118,8); cst[256]=1;
+    download_bytes=(const char *)cst; download_len=sizeof(cst);
+    task->selected=task->remote.states[0]; task->operation=VP_STATE_OP_PULL;
+    assert(vp_state_task_run(task,config,item) && vp_state_task_commit(task));
+    task->operation=VP_STATE_OP_PUSH; assert(vp_state_task_run(task,config,item));
+    task->kind=VP_SYNC_SAVES; save_mode=true; task->operation=VP_STATE_OP_LIST;
+    metadata="[{\"id\":9,\"rom_id\":7,\"file_name\":\"remote.zip\",\"updated_at\":\"2026-11-30T00:00:00Z\",\"emulator\":\"azahar\"}]";
+    assert(vp_state_task_run(task,config,item) && !task->local[0].exists);
+    assert(snprintf(path,sizeof(path),"%s/00000001/save.bin",task->native.data_directory)<(int)sizeof(path));
+    binary(path,"new data",8);
+    assert(snprintf(path,sizeof(path),"%s/00000001.metadata",task->native.data_directory)<(int)sizeof(path));
+    binary(path,metadata_bytes,sizeof(metadata_bytes));
+    assert(snprintf(path,sizeof(path),"%s/user/save.bin",task->native.extdata_directory)<(int)sizeof(path)); binary(path,"new extra",9);
+    assert(snprintf(path,sizeof(path),"%s/metadata",task->native.extdata_directory)<(int)sizeof(path)); binary(path,metadata_bytes,sizeof(metadata_bytes));
+    assert(vp_native_prepare_upload(&task->native,VP_SYNC_SAVES,task->paths.slot[0],99,archive,sizeof(archive),task->error,sizeof(task->error)));
+    assert(snprintf(path,sizeof(path),"%s/00000001/save.bin",task->native.data_directory)<(int)sizeof(path)); put(path,"old data");
+    task->selected=task->remote.states[0]; task->operation=VP_STATE_OP_PULL; native_download=archive;
+    assert(vp_state_task_run(task,config,item) && task->native_stage.count==2); expect(path,"old data");
+    strcpy(staged,task->native_stage.directory[0]); vp_state_task_discard(task); expect(path,"old data");
+    assert(!access(staged,F_OK));
+    task->nonce++;
+    assert(vp_state_task_run(task,config,item) && access(staged,F_OK));
+    assert(vp_state_task_commit(task)); expect(path,"new data");
+    assert(task->local[0].exists && task->local[0].size==49);
+    task->operation=VP_STATE_OP_PUSH; task->nonce=12345; native_extension="zip";
+    assert(vp_state_task_run(task,config,item));
+    before=uploads; transfer_ok=false;
+    assert(!vp_state_task_run(task,config,item) && uploads==before+1); expect(path,"new data");
+    transfer_ok=true;
+    before=uploads; assert(vp_launch_config_set(&task->launches,"rom.7","OTHER"));
+    assert(!vp_state_task_run(task,config,item) && uploads==before);
+    vp_state_task_discard(task); vp_native_cleanup();
+    native_core=native_download=NULL;
+}
 int main(void) {
     char scratch[512],*root,error[192];
     const char *temporary=getenv("TMPDIR");
     assert(snprintf(scratch,sizeof(scratch),"%s/state-sync-XXXXXX",temporary?temporary:"/tmp")<(int)sizeof(scratch));
     root=mkdtemp(scratch);
     VpStateTask *task=calloc(1,sizeof(*task)); VpRommConfig config={0}; VpItem item={0};
-    assert(root && task); assert(!chdir(root));
+    assert(root && task); printf("scratch: %s\n",root); fflush(stdout); assert(!chdir(root));
     strcpy(config.base_url,"https://fixture.invalid/romm");
     item.source=VP_SOURCE_ROMM; item.kind=VP_KIND_ROM; item.installed=true;
     strcpy(item.id,"romm:7"); strcpy(item.remote_id,"7"); strcpy(item.platform,"gba");
@@ -124,6 +246,7 @@ int main(void) {
     {
         char expected[VP_STATE_PATH];
         strcpy(item.platform,"Super Nintendo!");
+        assert(vp_launch_config_set(&task->launches,"rom.7","RETROVITA:app0:/gpsp_libretro.self"));
         task->operation=VP_STATE_OP_PREVIEW;
         task->selected.screenshot_id[0]='5'; task->selected.screenshot_id[1]=0;
         task->nonce=777;
@@ -134,6 +257,7 @@ int main(void) {
         task->selected.screenshot_id[0]=0;
     }
     strcpy(item.platform,"gba");
+    assert(vp_launch_config_remove(&task->launches,"rom.7"));
     task->nonce=12345;
     transfer_ok=true; task->operation=VP_STATE_OP_PUSH;
     assert(vp_state_task_run(task,&config,&item)); assert(uploads==1);
@@ -269,7 +393,9 @@ int main(void) {
         (void)rmdir("ux0:data");
         (void)rmdir("ux0:");
     }
-    assert(!chdir("/")); assert(!rmdir(root));
+    native_workers(root,task,&config,&item);
+    printf("scratch: %s\n",root);
+    assert(!chdir("/"));
     puts("savestate worker staging, failure, confirmed core override and upload: PASS");
     free(task); return 0;
 }
