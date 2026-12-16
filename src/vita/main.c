@@ -80,7 +80,6 @@ static bool settings_integration_active;
 static int settings_integration;
 static char steamgrid_api_key[VP_TEXT];
 static char image_install_id[VP_TEXT];
-static bool image_proxy_auto_default;
 static bool providers_config_exists;
 static bool image_check_pending;
 static bool image_check_silent_request;
@@ -555,7 +554,6 @@ static void load_providers(VpApp *app) {
     load_theme_file(app, "app0:assets/default/theme.ini");
 #ifdef VP_IMAGE_SERVICE_AUTH_CLIENT
     providers_config_exists = file != NULL;
-    image_proxy_auto_default = false;
 #endif
     if (file != NULL) {
         while (fgets(line, sizeof(line), file) != NULL) {
@@ -620,7 +618,6 @@ static void load_providers(VpApp *app) {
     if (romm_config.image_proxy_url[0] == '\0' && romm_config.base_url[0] == '\0') {
         (void)snprintf(romm_config.image_proxy_url, sizeof(romm_config.image_proxy_url), "%s",
                        vp_image_auth_official_url());
-        image_proxy_auto_default = true;
     }
 #endif
     if (strcmp(active_theme, "default") != 0) {
@@ -1846,9 +1843,6 @@ static void settings_finish_ime(VpApp *app) {
     if (result.button == SCE_IME_DIALOG_BUTTON_ENTER) {
         if (settings_integration!=VP_INTEGRATION_ROMM) {
             char candidate[VP_URL], previous[VP_URL], endpoint[VP_URL];
-#ifdef VP_IMAGE_SERVICE_AUTH_CLIENT
-            bool previous_auto_default=image_proxy_auto_default;
-#endif
             char *value=settings_integration==VP_INTEGRATION_STEAMGRID?steamgrid_api_key:romm_config.image_proxy_url;
             size_t capacity=settings_integration==VP_INTEGRATION_STEAMGRID?sizeof(steamgrid_api_key):sizeof(romm_config.image_proxy_url);
             settings_wide_to_text(settings_ime_buffer,candidate,sizeof(candidate));
@@ -1860,14 +1854,8 @@ static void settings_finish_ime(VpApp *app) {
                 show_notification(app,"Valor inválido; usa un host HTTP(S) para Image Service");
             } else {
                 (void)snprintf(value,capacity,"%s",settings_integration==VP_INTEGRATION_IMAGES && candidate[0]?endpoint:candidate);
-#ifdef VP_IMAGE_SERVICE_AUTH_CLIENT
-                if (settings_integration==VP_INTEGRATION_IMAGES) image_proxy_auto_default=false;
-#endif
                 if (!save_romm_config()) {
                     (void)snprintf(value,capacity,"%s",previous);
-#ifdef VP_IMAGE_SERVICE_AUTH_CLIENT
-                    image_proxy_auto_default=previous_auto_default;
-#endif
                     show_notification(app,"No se pudo guardar la configuración");
                 } else {
                     integration_revision++;
@@ -1894,15 +1882,6 @@ static void settings_finish_ime(VpApp *app) {
                 (void)snprintf(romm_config.base_url, sizeof(romm_config.base_url), "%s", normalized);
         }
         if (settings_field == 0 && strcmp(previous, value) != 0) {
-#ifdef VP_IMAGE_SERVICE_AUTH_CLIENT
-            if (image_proxy_auto_default && !romm_config.image_proxy_url[0]) {
-                image_proxy_auto_default=false;
-            } else if (image_proxy_auto_default &&
-                       strcmp(romm_config.image_proxy_url, vp_image_auth_official_url()) == 0) {
-                romm_config.image_proxy_url[0]='\0';
-                image_proxy_auto_default=false;
-            }
-#endif
             vp_romm_connection_reset(&romm_connection, &romm_config);
             romm_check_pending = romm_connection.state == VP_ROMM_CHECKING;
             memset(romm_pair_code, 0, sizeof(romm_pair_code));

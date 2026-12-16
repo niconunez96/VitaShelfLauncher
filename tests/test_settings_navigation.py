@@ -175,6 +175,187 @@ int main(void) {
             )
             subprocess.run([str(probe)], check=True, timeout=5)
 
+    def test_romm_setup_preserves_image_service_and_persistence(self):
+        source = (ROOT / "src/vita/main.c").read_text()
+
+        def body(signature):
+            start = source.index(signature)
+            return source[start:source.index("\n}", start) + 2]
+
+        globals_start = source.index("static char image_install_id[")
+        globals_end = source.index("static bool image_check_pending;", globals_start)
+        prefix = r'''
+#include "vitashelflauncher.h"
+#include "integrations.h"
+#include "ui_presentation.h"
+#include "i18n.h"
+#include "image_service_auth.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define VP_CONFIG_PATH "config.ini"
+typedef uint16_t SceWChar16;
+typedef struct { int button; } SceImeDialogResult;
+enum { SCE_COMMON_DIALOG_STATUS_FINISHED=1, SCE_IME_DIALOG_BUTTON_ENTER=1 };
+static VpApp app;
+static VpRommConfig romm_config;
+static VpRommConnection romm_connection;
+static VpHomebrewConfig homebrew_config;
+static VpLaunchConfig launch_config;
+static VpUiPreferences ui_preferences=VP_UI_PREFERENCES_DEFAULT;
+static VpConnectionState steamgrid_state,image_service_state;
+static char active_theme[VP_TEXT]="default",steamgrid_api_key[VP_TEXT],romm_pair_code[VP_TEXT];
+static char retroarch_root[512]="ux0:data/retroarch";
+static char dsvita_root[512]="ux0:data/dsvita",azahar_root[512]="ux0:data/azahar";
+static bool language_selector_active,language_selector_error,settings_ime_active,romm_check_pending;
+static int settings_integration=VP_INTEGRATION_ROMM,settings_field;
+static unsigned long integration_revision;
+static SceWChar16 settings_ime_buffer[VP_URL];
+static char session_url[VP_URL],notification[VP_TEXT];
+static bool fail_rename;
+static int ime_button=SCE_IME_DIALOG_BUTTON_ENTER;
+static int sceIoMkdir(const char *path,int mode) { (void)path; (void)mode; return 0; }
+static int sceIoRemove(const char *path) { return remove(path); }
+static int sceIoRename(const char *from,const char *to) {
+    if (fail_rename && !strcmp(from,VP_CONFIG_PATH ".tmp")) return -1;
+    return rename(from,to);
+}
+static int sceImeDialogGetStatus(void) { return SCE_COMMON_DIALOG_STATUS_FINISHED; }
+static int sceImeDialogGetResult(SceImeDialogResult *result) { result->button=ime_button; return 0; }
+static int sceImeDialogTerm(void) { return 0; }
+static void show_notification(VpApp *value,const char *format,...) {
+    (void)value;
+    (void)snprintf(notification,sizeof(notification),"%s",format);
+}
+static void load_theme_file(VpApp *value,const char *path) { (void)path; value->active_view=VP_VIEW_GRID; }
+static bool vp_image_session_configure(const char *url,bool debug,bool tls12) {
+    (void)debug; (void)tls12;
+    (void)snprintf(session_url,sizeof(session_url),"%s",url?url:"");
+    return url!=NULL;
+}
+'''
+        suffix = r'''
+static void enter_url(const char *url) {
+    size_t i;
+    for (i=0;url[i];i++) settings_ime_buffer[i]=(unsigned char)url[i];
+    settings_ime_buffer[i]=0;
+    settings_ime_active=true;
+    settings_finish_ime(&app);
+    assert(!settings_ime_active && !settings_ime_buffer[0]);
+}
+static uint64_t saved_hash(void) {
+    FILE *file=fopen(VP_CONFIG_PATH,"rb"); assert(file);
+    uint64_t hash=UINT64_C(14695981039346656037);
+    int value;
+    while ((value=fgetc(file))!=EOF) { hash^=(unsigned char)value; hash*=UINT64_C(1099511628211); }
+    assert(!ferror(file) && !fclose(file));
+    return hash;
+}
+static void reject_edit(int integration,const char *text,bool fail,int button,const char *notice) {
+    uint64_t before=saved_hash();
+    VpRommConfig config=romm_config;
+    char previous_key[VP_TEXT],previous_session[VP_URL];
+    unsigned long revision=integration_revision;
+    VpConnectionState images=image_service_state,steamgrid=steamgrid_state;
+    strcpy(previous_key,steamgrid_api_key); strcpy(previous_session,session_url);
+    settings_integration=integration; fail_rename=fail; ime_button=button; notification[0]=0;
+    enter_url(text);
+    fail_rename=false; ime_button=SCE_IME_DIALOG_BUTTON_ENTER;
+    assert(saved_hash()==before);
+    assert(!strcmp(config.base_url,romm_config.base_url) && !strcmp(config.token,romm_config.token));
+    assert(!strcmp(config.image_proxy_url,romm_config.image_proxy_url));
+    assert(config.tls_debug==romm_config.tls_debug && config.tls12==romm_config.tls12 &&
+           config.http_debug==romm_config.http_debug);
+    assert(!strcmp(previous_key,steamgrid_api_key) && !strcmp(previous_session,session_url));
+    assert(integration_revision==revision && images==image_service_state && steamgrid==steamgrid_state);
+    assert(!strcmp(notification,notice));
+}
+int main(int argc,char **argv) {
+    char expected_image[VP_URL],saved[4096],expected_line[VP_URL+32];
+    assert(argc==3);
+    if (strcmp(argv[1],"fresh")) {
+        FILE *file=fopen(VP_CONFIG_PATH,"w"); assert(file);
+        fprintf(file,"romm_url=%s\nimage_proxy_url=%s\nlanguage=en\n",
+                !strcmp(argv[1],"legacy")?"http://old-romm.example:8080":"",argv[2]);
+        assert(!fclose(file));
+    }
+    vp_launch_config_init(&launch_config);
+    load_providers(&app);
+    (void)snprintf(expected_image,sizeof(expected_image),"%s",
+                   !strcmp(argv[1],"fresh") || !strcmp(argv[1],"saved-default")?
+                   vp_image_auth_official_url():argv[2]);
+    assert(!strcmp(romm_config.image_proxy_url,expected_image));
+    /* First-run language selection can save the default before RomM setup. */
+    if (!strcmp(argv[1],"saved-default")) assert(save_romm_config());
+    for (int change=0;change<2;change++) {
+        const char *url=change?"http://other-romm.example:8080":"http://romm.example:8080";
+        strcpy(romm_config.token,"test-fixture");
+        strcpy(romm_pair_code,"PAIR1234");
+        image_service_state=VP_CONNECTION_CONNECTED;
+        enter_url(url);
+        assert(!strcmp(romm_config.base_url,url));
+        assert(!strcmp(romm_config.image_proxy_url,expected_image));
+        assert(!strcmp(session_url,expected_image));
+        assert(!strcmp(romm_config.token,"test-fixture") && !romm_pair_code[0] && romm_check_pending);
+        assert(romm_connection.state==VP_ROMM_CHECKING);
+        assert(integration_revision==(expected_image[0]?0UL:(unsigned long)(change+1)));
+        assert(image_service_state==(expected_image[0]?VP_CONNECTION_CONNECTED:VP_CONNECTION_NOT_CHECKED));
+        assert(save_romm_config());
+        FILE *file=fopen(VP_CONFIG_PATH,"r"); assert(file);
+        size_t length=fread(saved,1,sizeof(saved)-1,file); assert(!fclose(file));
+        saved[length]=0;
+        (void)snprintf(expected_line,sizeof(expected_line),"image_proxy_url=%s\n",expected_image);
+        assert(strstr(saved,expected_line));
+        memset(&romm_config,0,sizeof(romm_config));
+        load_providers(&app);
+        assert(!strcmp(romm_config.base_url,url));
+        assert(!strcmp(romm_config.image_proxy_url,expected_image));
+    }
+    /* The shared auth-enabled handler must retain explicit edits and real save rollback. */
+    const char *invalid="Valor inválido; usa un host HTTP(S) para Image Service";
+    const char *failed="No se pudo guardar la configuración";
+    reject_edit(VP_INTEGRATION_IMAGES,"https://replacement.example",true,1,failed);
+    reject_edit(VP_INTEGRATION_IMAGES,"",true,1,failed);
+    reject_edit(VP_INTEGRATION_IMAGES,"file:///tmp/image",false,1,invalid);
+    reject_edit(VP_INTEGRATION_IMAGES,"https://cancelled.example",false,0,"");
+    settings_integration=VP_INTEGRATION_IMAGES;
+    enter_url(" images.example:8090/prefix/ ");
+    assert(!strcmp(romm_config.image_proxy_url,"http://images.example:8090/prefix/image"));
+    assert(!strcmp(session_url,romm_config.image_proxy_url));
+    enter_url("");
+    assert(!romm_config.image_proxy_url[0] && image_service_state==VP_CONNECTION_UNCONFIGURED);
+    settings_integration=VP_INTEGRATION_STEAMGRID;
+    enter_url(" first-key ");
+    assert(!strcmp(steamgrid_api_key,"first-key") && steamgrid_state==VP_CONNECTION_NOT_CHECKED);
+    reject_edit(VP_INTEGRATION_STEAMGRID,"replacement-key",true,1,failed);
+    reject_edit(VP_INTEGRATION_STEAMGRID,"bad\nkey",false,1,invalid);
+    settings_integration=VP_INTEGRATION_STEAMGRID;
+    enter_url("");
+    assert(!steamgrid_api_key[0] && steamgrid_state==VP_CONNECTION_UNCONFIGURED);
+    puts("RomM setup preserves the image endpoint in memory, session configuration and saved config: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="vitashelf-romm-image-config-") as temporary:
+            probe = pathlib.Path(temporary) / "setup"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                 "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c",
+                 "src/core/integrations.c", "src/core/image_service_auth.c",
+                 "src/vita/ui_presentation.c", "src/core/i18n.c", "-lm", "-o", str(probe)],
+                cwd=ROOT, input=prefix + source[globals_start:globals_end] + body("static void trim(")
+                + body("static void load_providers(") + body("static bool save_romm_config(")
+                + body("static void settings_wide_to_text(") + body("static void settings_finish_ime(")
+                + suffix, text=True, check=True,
+            )
+            for mode, image_url in (("fresh", ""), ("saved-default", ""),
+                                    ("custom", "http://images.example:8090/image"), ("legacy", "")):
+                with self.subTest(mode=mode):
+                    scenario = pathlib.Path(temporary) / mode
+                    scenario.mkdir()
+                    subprocess.run([str(probe), mode, image_url], cwd=scenario, check=True, timeout=5)
+
     def test_appearance_round_trip_preserves_connections_and_failed_save(self):
         source = (ROOT / "src/vita/main.c").read_text()
 
