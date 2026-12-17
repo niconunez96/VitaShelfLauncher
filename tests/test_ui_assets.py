@@ -34,7 +34,7 @@ class ArtworkInventoryTests(unittest.TestCase):
             self.assertEqual(struct.unpack(">II",data[16:24]),size,name)
             self.assertEqual(data[24:29],bytes((8,3,0,0,0)),name)
         template = (livearea / "template.xml").read_text()
-        self.assertIn('style="a1"',template)
+        self.assertIn('style="psmobile"',template)
         self.assertIn("<image>bg0.png</image>",template)
         self.assertIn("<startup-image>startup.png</startup-image>",template)
         for name in ("sources/startup.png","sources/bg.png"):
