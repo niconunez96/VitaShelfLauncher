@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"net/textproto"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -125,6 +127,34 @@ func TestBatchResults(t *testing.T) {
 			NewHandler(Config{}).ServeHTTP(response, batchRequest(t, inputs))
 			checkBatch(t, response, inputs, statuses)
 		})
+	}
+}
+
+func TestBatchTimingIsNumericAndDoesNotExposeRequestData(t *testing.T) {
+	inputs := validInputs(t, 6)
+	inputs[1].data = []byte("private-source-body")
+	var logs bytes.Buffer
+	h := NewHandler(Config{Logger: log.New(&logs, "", 0)})
+	r := batchRequest(t, inputs)
+	r.Header.Set("Authorization", "Bearer private-source-token")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	checkBatch(t, w, inputs, []int{200, 422, 200, 200, 200, 200})
+	var stage, process float64
+	if n, err := fmt.Sscanf(w.Header().Get("Server-Timing"), "stage;dur=%f, process;dur=%f", &stage, &process); n != 2 || err != nil || stage < 0 || process < 0 {
+		t.Fatalf("invalid timing header: %q", w.Header().Get("Server-Timing"))
+	}
+	text := logs.String()
+	if strings.Count(text, "stage=transform request=") != 6 || strings.Count(text, "stage=request request=") != 1 {
+		t.Fatalf("missing phase records: %s", text)
+	}
+	for _, field := range []string{"queue_ms=", "decode_ms=", "scale_ms=", "encode_ms=", "stage_ms=", "process_ms=", "write_ms=", "total_ms=", "complete=true"} {
+		if !strings.Contains(text, field) {
+			t.Errorf("missing %q", field)
+		}
+	}
+	if strings.Contains(text, "private-") {
+		t.Fatal("request data leaked to batch diagnostics")
 	}
 }
 
@@ -433,24 +463,27 @@ func (w *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
 	return nil
 }
 
-func TestBatchUsesFiniteExtendedDeadlinesOnlyAfterAdmission(t *testing.T) {
-	for _, scenario := range []string{"local-batch", "unauthorized-batch", "raw"} {
+func TestImageRequestsUseFiniteExtendedDeadlinesOnlyAfterAdmission(t *testing.T) {
+	for _, scenario := range []string{"local-batch", "unauthorized-batch", "raw", "unauthorized-raw", "invalid-raw"} {
 		t.Run(scenario, func(t *testing.T) {
 			w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 			r := batchRequest(t, validInputs(t, 1))
 			h := NewHandler(Config{})
-			if scenario == "unauthorized-batch" {
+			if scenario == "unauthorized-batch" || scenario == "unauthorized-raw" {
 				h = newPublicHandler(nil, generousLimits(), nil)
 			}
-			if scenario == "raw" {
+			if scenario == "raw" || scenario == "unauthorized-raw" || scenario == "invalid-raw" {
 				r = httptest.NewRequest(http.MethodPost, "/image?width=12&height=12", sourcePNG(t, 24, 12))
+			}
+			if scenario == "invalid-raw" {
+				r.URL.RawQuery = "width=0&height=12"
 			}
 			before := time.Now()
 			h.ServeHTTP(w, r)
 			after := time.Now()
-			if scenario != "local-batch" {
+			if scenario != "local-batch" && scenario != "raw" {
 				if !w.read.IsZero() || !w.write.IsZero() {
-					t.Fatal("deadlines changed for raw or unauthorized request")
+					t.Fatal("deadlines changed before authentication or option validation")
 				}
 				return
 			}

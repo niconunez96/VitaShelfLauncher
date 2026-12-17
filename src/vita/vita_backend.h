@@ -10,6 +10,7 @@ typedef struct {
     bool (*cancelled)(void *context);
     void *cancel_context;
     bool upload_phase_started;
+    bool official_upload;
 } VpVitaImageBatch;
 void vp_vita_transform_images(VpImageTransform *images, size_t count,
                                const char *service_url, void *context);

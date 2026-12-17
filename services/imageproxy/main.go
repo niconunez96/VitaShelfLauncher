@@ -195,6 +195,11 @@ func (service *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		http.Error(writer, "trim must be alpha or empty", http.StatusBadRequest)
 		return
 	}
+	// A direct image can still arrive over a slow Vita uplink. Match the
+	// admitted batch budget instead of inheriting the short server default.
+	controller := http.NewResponseController(writer)
+	_ = controller.SetReadDeadline(time.Now().Add(120 * time.Second))
+	_ = controller.SetWriteDeadline(time.Now().Add(180 * time.Second))
 
 	if !service.acquireTransform(request.Context()) {
 		return

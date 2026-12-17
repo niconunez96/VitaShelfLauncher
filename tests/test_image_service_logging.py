@@ -17,6 +17,8 @@ class ImageServiceLoggingTest(unittest.TestCase):
         header = (ROOT / "src/vita/vita_backend.h").read_text()
         start = header.index("typedef enum {")
         end = header.index("} VpImageLogStage;", start) + len("} VpImageLogStage;")
+        diagnostics_start = backend.index("typedef struct {\n    unsigned long request;")
+        diagnostics_end = backend.index("} ImageTransferDiagnostics;", diagnostics_start) + len("} ImageTransferDiagnostics;")
         functions = "\n".join((
             body(backend, "void vp_vita_log_image_event("),
             body(backend, "static const char *tls_error_reason("),
@@ -32,6 +34,9 @@ class ImageServiceLoggingTest(unittest.TestCase):
             body(backend, "static int image_transfer_tls_debug("),
             body(backend, "static void start_image_transfer_diagnostics("),
             body(backend, "static void log_image_transfer_diagnostics("),
+            body(backend, "static size_t image_upload_read("),
+            body(backend, "static size_t image_download_write("),
+            body(backend, "static void log_image_request_perf("),
             body(backend, "static bool post_transform("),
             body(backend, "static bool stage_image("),
         ))
@@ -42,6 +47,8 @@ class ImageServiceLoggingTest(unittest.TestCase):
         #include <string.h>
         #include <stdlib.h>
         #include <stdarg.h>
+        #include <stdint.h>
+        #define LIBCURL_VERSION_NUM 0x080a00
         #define VP_TEXT 192
         #define VP_URL 2048
         #define VP_COVER_SOURCE_LIMIT (8U * 1024U * 1024U)
@@ -67,7 +74,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
                CURLE_PEER_FAILED_VERIFICATION = 60 };
         struct curl_slist { int unused; };
         typedef struct { char *buffer; size_t capacity, used; bool truncated; } ResponseBuffer;
-        typedef struct { bool tls_debug; bool tls12; } VpRommConfig;
+        typedef struct { bool tls_debug; bool tls12; bool http_debug; } VpRommConfig;
         typedef struct { char body[2048]; size_t used; bool truncated;
                          char retry_after[64]; long status; } ImageAuthResponse;
         static CURL handle;
@@ -87,9 +94,10 @@ class ImageServiceLoggingTest(unittest.TestCase):
         typedef struct { int fd; } DownloadFile;
         typedef struct { int fd; size_t used, limit; bool exceeded; } LimitedDownloadFile;
         typedef struct { long long st_size; } SceIoStat;
-        typedef struct { long status; char retry_after[64], content_type[128]; } TransformUploadResult;
-        typedef struct { unsigned long request; CURLcode errorbuffer_result, trace_result;
-                         int rng_ready; bool source; char error_detail[CURL_ERROR_SIZE]; } ImageTransferDiagnostics;
+        typedef struct { long status; char retry_after[64], content_type[128];
+                         bool server_timing_present; double server_stage_ms, server_process_ms; } TransformUploadResult;
+        /*DIAGNOSTICS*/
+        static uint64_t sceKernelGetSystemTimeWide(void) {static uint64_t ticks;return ++ticks;}
         enum { SCE_O_RDONLY = 1, SCE_O_WRONLY = 2, SCE_O_CREAT = 4, SCE_O_TRUNC = 8 };
         static int closes, removals, getinfo_failure;
         static bool source_probe;
@@ -102,7 +110,11 @@ class ImageServiceLoggingTest(unittest.TestCase):
         static int sceIoOpen(const char *p, int flags, int mode) { (void)p; (void)flags; (void)mode; return 1; }
         static int sceIoClose(int fd) { (void)fd; closes++; return 0; }
         static int sceIoRemove(const char *p) { (void)p; removals++; return 0; }
-        static int file_read, limited_file_write, transform_header_write;
+        static int transform_header_write;
+        static size_t file_read(char *d,size_t s,size_t n,void *ctx) {(void)d;(void)ctx;return s*n;}
+        static size_t limited_file_write(char *d,size_t s,size_t n,void *ctx) {
+            LimitedDownloadFile *out=ctx;(void)d;out->used+=s*n;return s*n;
+        }
         static void log_http_perf(const VpRommConfig *c, const char *s, CURLcode r,
                                   long status, double t, double ct, double at, unsigned long long b) {
             (void)c; (void)s; (void)r; (void)status; (void)t; (void)ct; (void)at; (void)b;
@@ -157,7 +169,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
             performs++;
             if (error_buffer) snprintf(error_buffer, CURL_ERROR_SIZE, "%s", error_detail);
             if (source_probe && result == 0 && http_status == 200)
-                ((LimitedDownloadFile *)write_context)->used = 8;
+                ((ImageTransferDiagnostics *)write_context)->output->used = 8;
             if (transform_probe && verbose && debug_callback) {
                 char ca[] = "  CAfile: vs0:data/external/cert/CA_LIST.cer\n";
                 char error[] = "error adding trust anchors secret-token private-host";
@@ -233,6 +245,13 @@ class ImageServiceLoggingTest(unittest.TestCase):
         #define CURLINFO_TOTAL_TIME 6
         #define CURLINFO_CONNECT_TIME 7
         #define CURLINFO_APPCONNECT_TIME 8
+        #define CURLINFO_NAMELOOKUP_TIME 9
+        #define CURLINFO_PRETRANSFER_TIME 10
+        #define CURLINFO_STARTTRANSFER_TIME 11
+        #define CURLINFO_NUM_CONNECTS 12
+        #define CURLINFO_REDIRECT_COUNT 13
+        #define CURLINFO_SIZE_DOWNLOAD_T 14
+        #define CURLINFO_POSTTRANSFER_TIME_T 15
         static CURLcode curl_easy_getinfo(CURL *curl, int option, void *destination) {
             (void)curl;
             if (getinfo_failure) return 48;
@@ -243,6 +262,10 @@ class ImageServiceLoggingTest(unittest.TestCase):
                 case CURLINFO_SIZE_UPLOAD_T: *(curl_off_t *)destination = result || source_probe ? 0 : 8; break;
                 case CURLINFO_CAINFO: *(char **)destination = "vs0:data/external/cert/CA_LIST.cer"; break;
                 case CURLINFO_CAPATH: *(char **)destination = NULL; break;
+                case CURLINFO_NUM_CONNECTS: *(long *)destination=1;break;
+                case CURLINFO_REDIRECT_COUNT: *(long *)destination=0;break;
+                case CURLINFO_SIZE_DOWNLOAD_T: *(curl_off_t *)destination=8;break;
+                case CURLINFO_POSTTRANSFER_TIME_T: *(curl_off_t *)destination=200000;break;
                 default: *(double *)destination = 0.5; break;
             }
             return 0;
@@ -265,7 +288,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
         #undef fclose
         static long run_probe(const char *url, const char *token, char *response,
                               size_t capacity, bool diagnostics) {
-            VpRommConfig options = { raw_enabled != 0, tls12_enabled != 0 };
+            VpRommConfig options = { .tls_debug=raw_enabled != 0, .tls12=tls12_enabled != 0 };
             return /*PROBE_CALL*/;
         }
         static bool run_post(const char *url, const char *payload, ImageAuthResponse *response,
@@ -283,7 +306,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
             {
                 SceIoStat source = {8};
                 TransformUploadResult upload;
-                VpRommConfig config = {true, true};
+                VpRommConfig config = {true, true, true};
                 int before;
                 (void)http_connection_share;
                 transform_probe = 1;
@@ -353,7 +376,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
                 result = 0;
             }
             {
-                VpRommConfig config = {true, true};
+                VpRommConfig config = {true, true, true};
                 int before, old_closes = closes, old_removals = removals;
                 source_probe = true; transform_probe = 1;
                 http_status = 200;
@@ -573,6 +596,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
         }
         '''.replace("probe_http(", "run_probe(").replace("post_json(", "run_post(")
         code = code.replace("/*ENUM*/", header[start:end]).replace("/*FUNCTIONS*/", functions)
+        code = code.replace("/*DIAGNOSTICS*/", backend[diagnostics_start:diagnostics_end])
         code = code.replace("/*PROBE_CALL*/", "probe_http(url, token, response, capacity, diagnostics, &options)")
         code = code.replace("/*POST_CALL*/", "post_json(url, payload, response, stage, raw_enabled != 0, tls12_enabled != 0)")
         self.assertNotIn(".enabled", backend)
