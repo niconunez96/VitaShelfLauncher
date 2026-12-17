@@ -99,12 +99,19 @@ class ImageServiceLoggingTest(unittest.TestCase):
         typedef struct { const char *version; const char *ssl_version; } curl_version_info_data;
         static curl_version_info_data versions = {"8.0-test", "OpenSSL/3.0-test"};
         static curl_version_info_data *curl_version_info(int age) { (void)age; return &versions; }
+        static unsigned long native_first_error, native_last_error;
+        static int native_errors_enabled = 1, native_peeks, native_callback_active, peeks_before_log;
+        static unsigned long ERR_peek_error(void) { native_peeks++; return native_first_error; }
+        static unsigned long ERR_peek_last_error(void) { native_peeks++; return native_last_error; }
         static const char *ERR_reason_error_string(unsigned long code) {
+            if (code == 0x2006c041UL) return "malloc failure";
+            if (code == 0x0b084009UL) return "PEM lib";
             return code == 0x0A000102UL ? "unsupported protocol" : NULL;
         }
         /*OPTIONS*/
         static int sceIoMkdir(const char *p, int mode) { (void)p; (void)mode; return 0; }
         static FILE *log_open(const char *p, const char *mode) {
+            if (native_callback_active && peeks_before_log < 0) peeks_before_log = native_peeks;
             if (strcmp(p, "ux0:data/vitashelflauncher/tls-clienthello.log") == 0) {
                 assert(strcmp(mode, "a") == 0);
                 return deny_log ? NULL : hello_capture;
@@ -143,7 +150,18 @@ class ImageServiceLoggingTest(unittest.TestCase):
                 char arbitrary[] = "private-host secret-token";
                 long end;
                 assert(debug_callback(NULL, CURLINFO_TEXT, ca, sizeof(ca)-1, debug_context) == 0);
-                assert(debug_callback(NULL, CURLINFO_TEXT, error, sizeof(error)-1, debug_context) == 0);
+                if (result == 77) {
+                    native_first_error = native_errors_enabled ? 0x2006c041UL : 0;
+                    native_last_error = native_errors_enabled ? 0x0b084009UL : 0;
+                    native_peeks = 0; peeks_before_log = -1; native_callback_active = 1;
+                    assert(debug_callback(NULL, CURLINFO_TEXT, error, sizeof(error)-1, debug_context) == 0);
+                    assert(native_first_error == (native_errors_enabled ? 0x2006c041UL : 0));
+                    assert(native_last_error == (native_errors_enabled ? 0x0b084009UL : 0));
+                    assert(peeks_before_log == 2);
+                    native_callback_active = 0;
+                    /* Model curl's ERR_pop_to_mark before easy_perform returns. */
+                    native_first_error = native_last_error = 0;
+                }
                 end = ftell(capture);
                 assert(debug_callback(NULL, CURLINFO_TEXT, arbitrary, sizeof(arbitrary)-1, debug_context) == 0);
                 for (int kind = CURLINFO_HEADER_IN; kind <= CURLINFO_SSL_DATA_OUT; kind++)
@@ -245,6 +263,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
             capture = tmpfile(); assert(capture != NULL);
             raw_capture = tmpfile(); assert(raw_capture != NULL);
             hello_capture = tmpfile(); assert(hello_capture != NULL);
+            assert(ERR_peek_error() == 0 && ERR_peek_last_error() == 0);
             {
                 SceIoStat source = {8};
                 TransformUploadResult upload;
@@ -265,14 +284,15 @@ class ImageServiceLoggingTest(unittest.TestCase):
                                        &config, &upload, "input", "multipart/form-data", 1024));
                 assert(closes == 4 && removals == 1 && legacy_logs == 0);
                 assert(tls_version == 0 && trust_options == 0);
+                assert(native_first_error == 0 && native_last_error == 0);
                 result = 60;
                 error_detail = "unable to get local issuer certificate secret-token";
                 assert(!post_transform("secret-url", &source, "secret-token", "output", true,
                                        &config, &upload, "input", "image/png", 1024));
-                getinfo_failure = 1;
+                getinfo_failure = 1; result = 77; native_errors_enabled = 0;
                 assert(!post_transform("secret-url", &source, "secret-token", "output", true,
                                        &config, &upload, "input", "image/png", 1024));
-                getinfo_failure = 0;
+                getinfo_failure = 0; native_errors_enabled = 1;
                 result = 0; http_status = 200;
                 before = performs;
                 trace_setup_result = 48;
@@ -284,8 +304,9 @@ class ImageServiceLoggingTest(unittest.TestCase):
                                       &config, &upload, "input", "image/png", 1024));
                 assert(verbose == 0);
                 debugdata_result = 0; errorbuffer_setup_result = 48; deny_log = 1;
-                assert(post_transform("secret-url", &source, "secret-token", "output", true,
-                                      &config, &upload, "input", "image/png", 1024));
+                result = 77; http_status = 0;
+                assert(!post_transform("secret-url", &source, "secret-token", "output", true,
+                                       &config, &upload, "input", "image/png", 1024));
                 deny_log = 0; errorbuffer_setup_result = 0;
                 assert(tls_version == 0 && trust_options == 0 && shared_inits == 7);
                 rewind(capture); n = fread(logs, 1, sizeof(logs)-1, capture); logs[n] = 0;
@@ -293,7 +314,15 @@ class ImageServiceLoggingTest(unittest.TestCase):
                 assert(strstr(logs, "stage=transform-result request=1 curl=0 http=200") != NULL);
                 assert(strstr(logs, "stage=transform-result request=2 curl=77 http=0") != NULL);
                 assert(strstr(logs, "stage=transform-trace request=1 tls_trace=ca-file-vita-system") != NULL);
-                assert(strstr(logs, "stage=transform-trace request=1 tls_trace=error adding trust anchors") != NULL);
+                assert(strstr(logs, "stage=transform-trace request=2 tls_trace=error adding trust anchors") != NULL);
+                assert(strstr(logs, "stage=transform-native-error request=2 openssl_first_error=2006c041 "
+                                   "openssl_last_error=0b084009 first_error_present=1 last_error_present=1 "
+                                   "first_reason=malloc failure last_reason=PEM lib\n") != NULL);
+                assert(strstr(logs, "stage=transform-native-error request=4 openssl_first_error=00000000 "
+                                   "openssl_last_error=00000000 first_error_present=0 last_error_present=0 "
+                                   "first_reason=unavailable last_reason=unavailable\n") != NULL);
+                assert(strstr(logs, "stage=transform-native-error request=1 ") == NULL);
+                assert(strstr(logs, "stage=transform-native-error request=3 ") == NULL);
                 assert(strstr(logs, "input_bytes=8 sent_bytes=0 upload_info_result=0") != NULL);
                 assert(strstr(logs, "verify_result=20 verify_info_result=0") != NULL);
                 assert(strstr(logs, "verify_result=-1 verify_info_result=48") != NULL);
@@ -305,6 +334,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
                 assert(fseek(capture, 0, SEEK_END) == 0);
                 error_detail = "";
                 transform_probe = 0;
+                result = 0;
             }
             http_status = 200;
             for (int enabled = 0; enabled <= 1; enabled++) {

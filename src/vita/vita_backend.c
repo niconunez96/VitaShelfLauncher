@@ -1535,6 +1535,8 @@ static int transform_tls_debug(CURL *curl, curl_infotype type, char *data,
     const char *label;
     char line[256];
     size_t length;
+    unsigned long first_error = 0, last_error = 0;
+    bool trust_failure;
     FILE *log;
     (void)curl;
     if (type != CURLINFO_TEXT || data == NULL || size == 0 || diagnostics == NULL) return 0;
@@ -1552,10 +1554,28 @@ static int transform_tls_debug(CURL *curl, curl_infotype type, char *data,
         else if (strstr(line, "error:") != NULL) label = "openssl-error";
         else return 0;
     }
+    trust_failure = !strcmp(label, "error adding trust anchors");
+    if (trust_failure) {
+        /* Curl pops these errors after this callback. Peek before any logging;
+         * never consume or clear the queue used by its TLS implementation. */
+        first_error = ERR_peek_error();
+        last_error = ERR_peek_last_error();
+    }
     log = fopen("ux0:data/vitashelflauncher/network.log", "a");
     if (log != NULL) {
         (void)fprintf(log, "event=image-service stage=transform-trace request=%lu tls_trace=%s\n",
                       diagnostics->request, label);
+        if (trust_failure) {
+            const char *first_reason = first_error != 0 ? ERR_reason_error_string(first_error) : NULL;
+            const char *last_reason = last_error != 0 ? ERR_reason_error_string(last_error) : NULL;
+            (void)fprintf(log, "event=image-service stage=transform-native-error request=%lu "
+                          "openssl_first_error=%08lx openssl_last_error=%08lx "
+                          "first_error_present=%d last_error_present=%d "
+                          "first_reason=%.128s last_reason=%.128s\n", diagnostics->request,
+                          first_error, last_error, first_error != 0 ? 1 : 0, last_error != 0 ? 1 : 0,
+                          first_reason != NULL ? first_reason : "unavailable",
+                          last_reason != NULL ? last_reason : "unavailable");
+        }
         fclose(log);
     }
     if (!strcmp(label, "openssl-error"))
