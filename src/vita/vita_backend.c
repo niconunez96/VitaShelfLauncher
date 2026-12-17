@@ -270,7 +270,8 @@ static const char *tls_error_reason(const char *detail) {
         "legacy sigalg disallowed", "failed setting cipher list",
         "unable to get local issuer certificate", "Insufficient randomness",
         "Error determining ALPN", "Error setting ALPN", "Failed set SNI",
-        "TLS connect error"
+        "TLS connect error", "error adding trust anchors", "error setting certificate file",
+        "error setting certificate verify locations"
     };
     size_t index;
     if (detail != NULL) {
@@ -1520,6 +1521,78 @@ bool vp_vita_transfer_with_progress(const char *url, const char *bearer_token,
 
 typedef VpBatchHttpResult TransformUploadResult;
 
+typedef struct {
+    unsigned long request;
+    CURLcode errorbuffer_result;
+    CURLcode trace_result;
+    int rng_ready;
+} TransformDiagnostics;
+
+/* Transform traces are always filtered, even when raw health/auth tracing is enabled. */
+static int transform_tls_debug(CURL *curl, curl_infotype type, char *data,
+                               size_t size, void *context) {
+    const TransformDiagnostics *diagnostics = context;
+    const char *label;
+    char line[256];
+    size_t length;
+    FILE *log;
+    (void)curl;
+    if (type != CURLINFO_TEXT || data == NULL || size == 0 || diagnostics == NULL) return 0;
+    length = size < sizeof(line) - 1U ? size : sizeof(line) - 1U;
+    memcpy(line, data, length);
+    line[length] = '\0';
+    label = tls_error_reason(line);
+    if (!strcmp(label, "unavailable")) {
+        if (strstr(line, "CAfile:") != NULL)
+            label = strstr(line, "vs0:data/external/cert/CA_LIST.cer") != NULL ?
+                    "ca-file-vita-system" : "ca-file-other";
+        else if (strstr(line, "CApath:") != NULL) label = "ca-directory";
+        else if (strstr(line, "no trust anchors configured") != NULL) label = "trust-store-empty";
+        else if (strstr(line, "SSL certificate verified") != NULL) label = "certificate-verified";
+        else if (strstr(line, "error:") != NULL) label = "openssl-error";
+        else return 0;
+    }
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log != NULL) {
+        (void)fprintf(log, "event=image-service stage=transform-trace request=%lu tls_trace=%s\n",
+                      diagnostics->request, label);
+        fclose(log);
+    }
+    if (!strcmp(label, "openssl-error"))
+        vp_vita_log_tls_details(line, diagnostics->rng_ready, diagnostics->errorbuffer_result);
+    return 0;
+}
+
+static void log_transform_diagnostics(CURL *curl, const TransformDiagnostics *diagnostics,
+                                      CURLcode code, long status, curl_off_t input_bytes,
+                                      const LimitedDownloadFile *output) {
+    char *cainfo = NULL, *capath = NULL;
+    const char *default_cafile;
+    long verify_result = -1, socket_error = -1;
+    curl_off_t sent_bytes = -1;
+    CURLcode verify_info = curl_easy_getinfo(curl, CURLINFO_SSL_VERIFYRESULT, &verify_result);
+    CURLcode socket_info = curl_easy_getinfo(curl, CURLINFO_OS_ERRNO, &socket_error);
+    CURLcode upload_info = curl_easy_getinfo(curl, CURLINFO_SIZE_UPLOAD_T, &sent_bytes);
+    CURLcode cainfo_result = curl_easy_getinfo(curl, CURLINFO_CAINFO, &cainfo);
+    CURLcode capath_result = curl_easy_getinfo(curl, CURLINFO_CAPATH, &capath);
+    FILE *log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log == NULL) return;
+    /* These queries describe built-in defaults, not proof of a loaded trust store. */
+    default_cafile = cainfo_result != CURLE_OK ? "unavailable" : cainfo == NULL ? "unset" :
+                     !strcmp(cainfo, "vs0:data/external/cert/CA_LIST.cer") ? "vita-system" : "other";
+    (void)fprintf(log, "event=image-service stage=transform-result request=%lu curl=%d http=%ld "
+                  "input_bytes=%lld sent_bytes=%lld upload_info_result=%d response_bytes=%lu exceeded=%d "
+                  "verify_result=%ld verify_info_result=%d os_errno=%ld os_errno_result=%d "
+                  "default_cafile=%s cainfo_result=%d default_capath_set=%d capath_result=%d "
+                  "errorbuffer_result=%d trace_result=%d\n",
+                  diagnostics->request, (int)code, status, (long long)input_bytes, (long long)sent_bytes,
+                  (int)upload_info, (unsigned long)output->used, output->exceeded ? 1 : 0,
+                  verify_result, (int)verify_info, socket_error, (int)socket_info,
+                  default_cafile, (int)cainfo_result, capath != NULL ? 1 : 0, (int)capath_result,
+                  (int)diagnostics->errorbuffer_result, (int)diagnostics->trace_result);
+    fclose(log);
+}
+
 static void capture_transform_retry_after(const char *line, TransformUploadResult *result) {
     static const char prefix[] = "Retry-After:";
     const char *value;
@@ -1560,11 +1633,15 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
                            bool no_redirect, const VpRommConfig *config,
                            TransformUploadResult *result, const char *source_path,
                            const char *content_type, size_t output_limit) {
+    static unsigned long sequence;
     CURL *curl = NULL;
     struct curl_slist *headers = NULL;
     DownloadFile upload = {-1};
     LimitedDownloadFile output = {-1,0,output_limit,false};
     char content_header[160];
+    char error_detail[CURL_ERROR_SIZE] = {0};
+    TransformDiagnostics diagnostics = {0, CURLE_OK, CURLE_OK, -1};
+    FILE *log;
     CURLcode code = CURLE_OK;
     double total_s = 0.0, connect_s = 0.0, appconnect_s = 0.0;
     bool uploaded = false;
@@ -1597,8 +1674,32 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    diagnostics.request = ++sequence;
+    diagnostics.rng_ready = RAND_status();
+    diagnostics.errorbuffer_result = curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error_detail);
+    diagnostics.trace_result = curl_easy_setopt(curl, CURLOPT_DEBUGFUNCTION, transform_tls_debug);
+    if (diagnostics.trace_result == CURLE_OK)
+        diagnostics.trace_result = curl_easy_setopt(curl, CURLOPT_DEBUGDATA, &diagnostics);
+    /* Never enable verbose output unless our private-data-filtering callback is installed. */
+    if (diagnostics.trace_result == CURLE_OK)
+        diagnostics.trace_result = curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
+    (void)sceIoMkdir("ux0:data", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log != NULL) {
+        (void)fprintf(log, "event=image-service stage=transform-start request=%lu batch=%d input_bytes=%lld "
+                      "trust=libcurl-default tls_policy=main-default shared_configured=%d "
+                      "errorbuffer_result=%d trace_result=%d\n", diagnostics.request,
+                      strncmp(content_type, "multipart/form-data", 19U) == 0 ? 1 : 0,
+                      (long long)source_stat->st_size, http_connection_share != NULL ? 1 : 0,
+                      (int)diagnostics.errorbuffer_result, (int)diagnostics.trace_result);
+        fclose(log);
+    }
     code = curl_easy_perform(curl);
     (void)curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &result->status);
+    log_transform_diagnostics(curl, &diagnostics, code, result->status, source_stat->st_size, &output);
+    if (code != CURLE_OK)
+        vp_vita_log_tls_details(error_detail, diagnostics.rng_ready, (int)diagnostics.errorbuffer_result);
     (void)curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_s);
     (void)curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect_s);
     (void)curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &appconnect_s);
@@ -1607,7 +1708,6 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     uploaded = code == CURLE_OK && result->status >= 200 && result->status < 300;
     if (!uploaded) {
         set_last_error(code, result->status, NULL, false);
-        record_http_failure(url, code, result->status, NULL, false);
     }
 
 finish:
