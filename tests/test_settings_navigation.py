@@ -630,7 +630,7 @@ int main(void) {
     assert(settings_detail_active && !settings_integration_active);
     handle_settings_input(&app,SCE_CTRL_DOWN);
     handle_settings_input(&app,SCE_CTRL_CROSS);
-    assert(settings_integration_active && settings_integration==VP_INTEGRATION_STEAMGRID && last_job==VP_JOB_CHECK_STEAMGRID);
+    assert(settings_integration_active && settings_integration==VP_INTEGRATION_STEAMGRID && last_job==VP_JOB_PAIR_AND_SYNC);
     handle_settings_input(&app,SCE_CTRL_DOWN);
     handle_settings_input(&app,SCE_CTRL_CROSS);
     assert(settings_field==1 && last_job==VP_JOB_CHECK_STEAMGRID);
@@ -642,7 +642,7 @@ int main(void) {
     handle_settings_input(&app,SCE_CTRL_CIRCLE);
     handle_settings_input(&app,SCE_CTRL_DOWN);
     handle_settings_input(&app,SCE_CTRL_CROSS);
-    assert(settings_integration==VP_INTEGRATION_IMAGES && last_job==VP_JOB_CHECK_IMAGES);
+    assert(settings_integration==VP_INTEGRATION_IMAGES && last_job==VP_JOB_CHECK_STEAMGRID);
     handle_settings_input(&app,SCE_CTRL_UP);
     assert(settings_field==1);
     handle_settings_input(&app,SCE_CTRL_CROSS);
@@ -722,12 +722,13 @@ int main(void) {
     VpUiRect integration_row=vp_ui_settings_row(VP_INTEGRATION_STEAMGRID);
     handle_settings_input(&app,touch_navigation_pressed(integration_row.x+1,integration_row.y+1));
     assert(settings_integration==VP_INTEGRATION_STEAMGRID && settings_integration_active);
+    assert(last_job==VP_JOB_CHECK_IMAGES); /* entering section must not auto-check */
     handle_settings_input(&app,touch_navigation_pressed(400,200));
     assert(settings_field==1 && last_job==VP_JOB_CHECK_STEAMGRID);
     handle_settings_input(&app,SCE_CTRL_CIRCLE);
     integration_row=vp_ui_settings_row(VP_INTEGRATION_IMAGES);
     handle_settings_input(&app,touch_navigation_pressed(integration_row.x+1,integration_row.y+1));
-    assert(settings_integration==VP_INTEGRATION_IMAGES && last_job==VP_JOB_CHECK_IMAGES);
+    assert(settings_integration==VP_INTEGRATION_IMAGES && last_job==VP_JOB_CHECK_STEAMGRID);
     assert(touch_navigation_pressed(400,270)==0); /* no third row on the image page */
     handle_settings_input(&app,SCE_CTRL_CIRCLE);
     handle_settings_input(&app,SCE_CTRL_CIRCLE);
