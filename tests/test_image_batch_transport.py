@@ -11,7 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 class BatchTransportTests(unittest.TestCase):
     def test_official_session_and_legacy_single_credentials(self):
         backend = (ROOT / "src/vita/vita_backend.c").read_text()
-        functions = body(backend, "static bool valid_bearer_token(") + body(backend, "static bool batch_post_file(")
+        functions = "\n".join(body(backend, signature) for signature in (
+            "static bool valid_bearer_token(", "static bool batch_stage(",
+            "static bool batch_post_file(", "static void batch_retry(",
+            "static bool batch_cancelled(", "void vp_vita_transform_images(",
+        ))
         code = r'''
 #include "vita_backend.h"
 #include "image_service.h"
@@ -23,9 +27,23 @@ typedef struct { SceOff st_size; } SceIoStat;
 typedef VpBatchHttpResult TransformUploadResult;
 static bool official=true,ensure_ok=true;
 static int posts,invalidates,waits,ensures;
+static int cache_resets,stages,resets_before_run;
+static bool phase_run,staging_fails;
 static long statuses[3]={401,429,200};
 static char transform_url[VP_URL+128], expected[VP_TEXT+64];
 static bool valid_bearer_token(const char *token);
+static void reset_transform_connection_cache(void) {
+    assert(!phase_run || stages==2);
+    cache_resets++;
+}
+static bool stage_image(const char *url,const char *token,const char *destination,const VpRommConfig *config) {
+    (void)url;(void)token;(void)config;
+    assert(cache_resets==resets_before_run);
+    stages++;
+    if(staging_fails)return false;
+    FILE *file=fopen(destination,"wb");assert(file);
+    fputs("source",file);return fclose(file)==0;
+}
 bool vp_image_session_active(void) {return official;}
 bool vp_image_session_ensure(const char *url) {(void)url;ensures++;return ensure_ok;}
 bool vp_image_session_token(char *out,size_t capacity) {snprintf(out,capacity,"session");return true;}
@@ -37,7 +55,10 @@ static bool post_transform(const char *url,const SceIoStat *stat,const char *aut
                            const char *source,const char *type,size_t limit) {
     (void)url;(void)stat;(void)destination;(void)config;(void)source;
     assert(no_redirect);
-    assert(!strcmp(auth,official?"Authorization: Bearer session":expected));
+    if(phase_run) {
+        assert(stages==2 && cache_resets==resets_before_run+1);
+        assert(!strcmp(auth,posts==0?"Authorization: Bearer first":"Authorization: Bearer second"));
+    } else assert(!strcmp(auth,official?"Authorization: Bearer session":expected));
     assert(limit==(!strncmp(type,"multipart/",10)?VP_IMAGE_BATCH_RESPONSE_MAX:VP_IMAGE_BATCH_OUTPUT_MAX));
     memset(result,0,sizeof(*result));result->status=statuses[posts++];strcpy(result->retry_after,"2");
     return result->status==200;
@@ -45,9 +66,11 @@ static bool post_transform(const char *url,const SceIoStat *stat,const char *aut
 /*FUNCTIONS*/
 int main(void) {
     VpRommConfig config={0};VpVitaImageBatch batch={.config=&config};VpBatchHttpResult result;
+    (void)reset_transform_connection_cache;
     assert(batch_post_file("https://host/v1/images/batch","romm-secret","multipart/form-data; boundary=b",
                            "source","response",&result,&batch));
     assert(posts==3 && ensures==3 && invalidates==1 && waits==1);
+    assert(cache_resets==1);
     ensure_ok=false;posts=0;
     assert(!batch_post_file("https://host/v1/images/batch","romm-secret","multipart/form-data; boundary=b",
                             "source","response",&result,&batch) && posts==0);
@@ -56,15 +79,30 @@ int main(void) {
     assert(batch_post_file("https://host/image?width=256&height=320&mode=contain",token,"application/octet-stream",
                            "source","response",&result,&batch) && posts==1);
     posts=0;assert(!batch_post_file("https://host/image","bad\r\ntoken","application/octet-stream",
-                                   "source","response",&result,&batch) && posts==0);
-    puts("Official session refresh/wait, no anonymous fallback and complete legacy bearer: PASS");
+                                    "source","response",&result,&batch) && posts==0);
+    assert(cache_resets==1);
+    VpImageTransform images[2]={{"https://source/a","first","a.png",false,false},
+                               {"https://source/b","second","b.png",false,false}};
+    phase_run=true;statuses[0]=statuses[1]=200;
+    for(int run=0;run<2;run++) {
+        posts=stages=0;resets_before_run=cache_resets;
+        vp_vita_transform_images(images,2,"https://host/image",&batch);
+        assert(stages==2 && posts==2 && cache_resets==resets_before_run+1);
+    }
+    staging_fails=true;posts=stages=0;resets_before_run=cache_resets;
+    vp_vita_transform_images(images,2,"https://host/image",&batch);
+    assert(stages==2 && posts==0 && cache_resets==resets_before_run);
+    vp_vita_transform_images(images,0,"https://host/image",&batch);
+    assert(cache_resets==resets_before_run);
+    puts("Session refresh/wait, legacy credentials and one cache reset after staging per run: PASS");
 }
 '''.replace("/*FUNCTIONS*/", functions)
         with tempfile.TemporaryDirectory(prefix="vitashelf-batch-auth-") as tmp:
             binary = Path(tmp) / "auth"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude",
-                            "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c", "-o", str(binary)],
-                           cwd=ROOT, input=code, text=True, check=True)
+                            "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c",
+                            "src/core/image_batch.c", "src/vita/image_batch_transport.c", "-o", str(binary)],
+                            cwd=ROOT, input=code, text=True, check=True)
             subprocess.run([str(binary)], cwd=tmp, check=True)
 
     def test_vita_multipart_uses_supported_integer_formats(self):

@@ -89,6 +89,32 @@ static CURL *vp_vita_easy_init_shared(void) {
     return curl;
 }
 
+/* Diagnostic phase boundary: release retained source TLS resources before uploads. */
+static void reset_transform_connection_cache(void) {
+    bool had_cache = http_connection_share != NULL;
+    int cleanup_result = -1;
+    FILE *log;
+    if (had_cache) {
+        cleanup_result = (int)curl_share_cleanup(http_connection_share);
+        if (cleanup_result == CURLSHE_OK) {
+            http_connection_share = NULL;
+            vp_vita_http_share_init();
+        }
+        /* A refused cleanup leaves the existing share valid and unchanged. */
+    }
+    (void)sceIoMkdir("ux0:data", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log != NULL) {
+        (void)fprintf(log, "event=image-service stage=transform-cache-reset cache_before=%d "
+                      "cleanup_attempted=%d cleanup_result=%d released=%d cache_after=%d\n",
+                      had_cache ? 1 : 0, had_cache ? 1 : 0, cleanup_result,
+                      had_cache && cleanup_result == CURLSHE_OK ? 1 : 0,
+                      http_connection_share != NULL ? 1 : 0);
+        fclose(log);
+    }
+}
+
 typedef struct {
     SceUID fd;
     size_t used;
@@ -1875,6 +1901,10 @@ static bool batch_post_file(const char *url, const char *token, const char *type
     if (!valid_bearer_token(token) || sceIoGetstat(upload,&stat)<0 || stat.st_size<=0 ||
         stat.st_size>(SceOff)(6U*VP_IMAGE_BATCH_SOURCE_MAX+65536U) ||
         !vp_url_escape(url,transform_url,sizeof(transform_url))) return false;
+    if (!batch->upload_phase_started) {
+        batch->upload_phase_started=true;
+        reset_transform_connection_cache();
+    }
     for (unsigned attempt=0;attempt<3;attempt++) {
         authorization[0]=0;
         if (official) {
@@ -1911,6 +1941,7 @@ void vp_vita_transform_images(VpImageTransform *images, size_t count,
     VpVitaImageBatch *batch=context;
     VpImageBatchIO io={batch_stage,batch_post_file,batch_retry,batch,batch_cancelled};
     if (!batch || !batch->config) return;
+    batch->upload_phase_started=false;
     vp_image_batch_run(images,count,service_url,&batch->transport,&io);
 }
 
