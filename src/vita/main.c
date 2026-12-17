@@ -2148,8 +2148,6 @@ static void handle_settings_input(VpApp *app, unsigned int pressed) {
             settings_integration_active = true;
             settings_field=0;
             if (settings_integration==VP_INTEGRATION_ROMM) request_romm_check();
-            else (void)request_user_job(app, settings_integration==VP_INTEGRATION_STEAMGRID?
-                VP_JOB_CHECK_STEAMGRID:VP_JOB_CHECK_IMAGES);
             vp_ui_audio_play(VP_UI_SOUND_ENTER);
         }
         return;
