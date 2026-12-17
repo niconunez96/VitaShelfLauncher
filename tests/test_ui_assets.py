@@ -26,6 +26,27 @@ class ArtworkInventoryTests(unittest.TestCase):
                          r"sce_sys/icon0\.png(?:\s|\))")
         self.assertNotIn("assets/livearea/sources/", packaging)
 
+    def test_livearea_gate_and_background_are_vita_ready_and_packaged(self):
+        livearea = ROOT / "assets/livearea"
+        for name,size in (("startup.png",(280,158)),("bg0.png",(840,500))):
+            data = (livearea / name).read_bytes()
+            self.assertEqual(data[:8],b"\x89PNG\r\n\x1a\n",name)
+            self.assertEqual(struct.unpack(">II",data[16:24]),size,name)
+            self.assertEqual(data[24:29],bytes((8,3,0,0,0)),name)
+        template = (livearea / "template.xml").read_text()
+        self.assertIn('style="a1"',template)
+        self.assertIn("<image>bg0.png</image>",template)
+        self.assertIn("<startup-image>startup.png</startup-image>",template)
+        for name in ("sources/startup.png","sources/bg.png"):
+            self.assertTrue((livearea / name).is_file(),name)
+        cmake = (ROOT / "CMakeLists.txt").read_text()
+        packaging = cmake[cmake.index("vita_create_vpk("):]
+        for name in ("template.xml","startup.png","bg0.png"):
+            self.assertRegex(packaging,
+                             r"\$\{CMAKE_CURRENT_SOURCE_DIR\}/assets/livearea/" + re.escape(name) +
+                             r"\s+sce_sys/livearea/contents/" + re.escape(name) + r"(?:\s|\))")
+        self.assertNotIn("assets/livearea/sources/",packaging)
+
     def test_every_console_has_a_tightly_fitted_header_logo(self):
         cmake = (ROOT / "CMakeLists.txt").read_text()
         platforms = re.search(r"set\(VP_BLUEGLASS_LOGOS\s+(.*?)\)",cmake,re.S).group(1).split()
