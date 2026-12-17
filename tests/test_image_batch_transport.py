@@ -28,14 +28,16 @@ typedef VpBatchHttpResult TransformUploadResult;
 static bool official=true,ensure_ok=true;
 static int posts,invalidates,waits,ensures;
 static int cache_resets,stages,resets_before_run;
-static bool phase_run,staging_fails;
+static bool phase_run,staging_fails,post_fails,cancel_after_post,post_active;
 static long statuses[3]={401,429,200};
 static char transform_url[VP_URL+128], expected[VP_TEXT+64];
 static bool valid_bearer_token(const char *token);
-static void reset_transform_connection_cache(void) {
-    assert(!phase_run || stages==2);
+static void reset_transform_connection_cache(bool before_upload) {
+    assert(!post_active && (!phase_run || stages==2));
+    assert(!phase_run || cache_resets==resets_before_run+(before_upload?0:1));
     cache_resets++;
 }
+static bool cancelled(void *context) {(void)context;return cancel_after_post && posts>0;}
 static bool stage_image(const char *url,const char *token,const char *destination,const VpRommConfig *config) {
     (void)url;(void)token;(void)config;
     assert(cache_resets==resets_before_run);
@@ -54,6 +56,7 @@ static bool post_transform(const char *url,const SceIoStat *stat,const char *aut
                            bool no_redirect,const VpRommConfig *config,TransformUploadResult *result,
                            const char *source,const char *type,size_t limit) {
     (void)url;(void)stat;(void)destination;(void)config;(void)source;
+    post_active=true;
     assert(no_redirect);
     if(phase_run) {
         assert(stages==2 && cache_resets==resets_before_run+1);
@@ -61,11 +64,13 @@ static bool post_transform(const char *url,const SceIoStat *stat,const char *aut
     } else assert(!strcmp(auth,official?"Authorization: Bearer session":expected));
     assert(limit==(!strncmp(type,"multipart/",10)?VP_IMAGE_BATCH_RESPONSE_MAX:VP_IMAGE_BATCH_OUTPUT_MAX));
     memset(result,0,sizeof(*result));result->status=statuses[posts++];strcpy(result->retry_after,"2");
+    if(post_fails)result->status=0;
+    post_active=false;
     return result->status==200;
 }
 /*FUNCTIONS*/
 int main(void) {
-    VpRommConfig config={0};VpVitaImageBatch batch={.config=&config};VpBatchHttpResult result;
+    VpRommConfig config={0};VpVitaImageBatch batch={.config=&config,.cancelled=cancelled};VpBatchHttpResult result;
     (void)reset_transform_connection_cache;
     assert(batch_post_file("https://host/v1/images/batch","romm-secret","multipart/form-data; boundary=b",
                            "source","response",&result,&batch));
@@ -84,17 +89,24 @@ int main(void) {
     VpImageTransform images[2]={{"https://source/a","first","a.png",false,false},
                                {"https://source/b","second","b.png",false,false}};
     phase_run=true;statuses[0]=statuses[1]=200;
-    for(int run=0;run<2;run++) {
+    for(int run=0;run<3;run++) {
         posts=stages=0;resets_before_run=cache_resets;
         vp_vita_transform_images(images,2,"https://host/image",&batch);
-        assert(stages==2 && posts==2 && cache_resets==resets_before_run+1);
+        assert(stages==2 && posts==2 && cache_resets==resets_before_run+2);
     }
+    post_fails=true;posts=stages=0;resets_before_run=cache_resets;
+    vp_vita_transform_images(images,2,"https://host/image",&batch);
+    assert(posts==2 && cache_resets==resets_before_run+2);
+    post_fails=false;cancel_after_post=true;posts=stages=0;resets_before_run=cache_resets;
+    vp_vita_transform_images(images,2,"https://host/image",&batch);
+    assert(posts==1 && cache_resets==resets_before_run+2);
+    cancel_after_post=false;
     staging_fails=true;posts=stages=0;resets_before_run=cache_resets;
     vp_vita_transform_images(images,2,"https://host/image",&batch);
     assert(stages==2 && posts==0 && cache_resets==resets_before_run);
     vp_vita_transform_images(images,0,"https://host/image",&batch);
     assert(cache_resets==resets_before_run);
-    puts("Session refresh/wait, legacy credentials and one cache reset after staging per run: PASS");
+    puts("Session credentials and symmetric cache boundaries across success/failure/cancellation: PASS");
 }
 '''.replace("/*FUNCTIONS*/", functions)
         with tempfile.TemporaryDirectory(prefix="vitashelf-batch-auth-") as tmp:

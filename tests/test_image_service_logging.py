@@ -29,9 +29,11 @@ class ImageServiceLoggingTest(unittest.TestCase):
             body(backend, "void vp_vita_log_tls_transport("),
             body(backend, "static long probe_http("),
             body(auth, "static bool post_json("),
-            body(backend, "static int transform_tls_debug("),
-            body(backend, "static void log_transform_diagnostics("),
+            body(backend, "static int image_transfer_tls_debug("),
+            body(backend, "static void start_image_transfer_diagnostics("),
+            body(backend, "static void log_image_transfer_diagnostics("),
             body(backend, "static bool post_transform("),
+            body(backend, "static bool stage_image("),
         ))
         code = r'''
         #include <assert.h>
@@ -41,6 +43,8 @@ class ImageServiceLoggingTest(unittest.TestCase):
         #include <stdlib.h>
         #include <stdarg.h>
         #define VP_TEXT 192
+        #define VP_URL 2048
+        #define VP_COVER_SOURCE_LIMIT (8U * 1024U * 1024U)
         #define CURL_ERROR_SIZE 256
         #define CURLVERSION_NOW 0
         typedef int CURL;
@@ -85,9 +89,16 @@ class ImageServiceLoggingTest(unittest.TestCase):
         typedef struct { long long st_size; } SceIoStat;
         typedef struct { long status; char retry_after[64], content_type[128]; } TransformUploadResult;
         typedef struct { unsigned long request; CURLcode errorbuffer_result, trace_result;
-                         int rng_ready; } TransformDiagnostics;
+                         int rng_ready; bool source; char error_detail[CURL_ERROR_SIZE]; } ImageTransferDiagnostics;
         enum { SCE_O_RDONLY = 1, SCE_O_WRONLY = 2, SCE_O_CREAT = 4, SCE_O_TRUNC = 8 };
         static int closes, removals, getinfo_failure;
+        static bool source_probe;
+        static void *write_context;
+        static char transfer_url[VP_URL * 3];
+        static bool make_parent_dirs(const char *path) { (void)path; return true; }
+        static bool vp_url_escape(const char *url, char *out, size_t capacity) {
+            return snprintf(out, capacity, "%s", url) < (int)capacity;
+        }
         static int sceIoOpen(const char *p, int flags, int mode) { (void)p; (void)flags; (void)mode; return 1; }
         static int sceIoClose(int fd) { (void)fd; closes++; return 0; }
         static int sceIoRemove(const char *p) { (void)p; removals++; return 0; }
@@ -131,6 +142,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
         static CURL *curl_easy_init(void) {
             debug_callback = NULL; debug_context = NULL; verbose = 0; tls_version = 0;
             error_buffer = NULL;
+            write_context = NULL;
             return init_failed ? NULL : &handle;
         }
         static CURL *vp_vita_easy_init_shared(void) { shared_inits++; return curl_easy_init(); }
@@ -144,6 +156,8 @@ class ImageServiceLoggingTest(unittest.TestCase):
             (void)c;
             performs++;
             if (error_buffer) snprintf(error_buffer, CURL_ERROR_SIZE, "%s", error_detail);
+            if (source_probe && result == 0 && http_status == 200)
+                ((LimitedDownloadFile *)write_context)->used = 8;
             if (transform_probe && verbose && debug_callback) {
                 char ca[] = "  CAfile: vs0:data/external/cert/CA_LIST.cer\n";
                 char error[] = "error adding trust anchors secret-token private-host";
@@ -180,6 +194,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
             va_list args; (void)c;
             va_start(args, option);
             if (option == CURLOPT_CAINFO || option == CURLOPT_CAPATH) trust_options++;
+            if (option == CURLOPT_WRITEDATA) write_context = va_arg(args, void *);
             if (option == CURLOPT_ERRORBUFFER) {
                 char *buffer = va_arg(args, char *);
                 if (errorbuffer_setup_result == 0) error_buffer = buffer;
@@ -225,7 +240,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
                 case CURLINFO_RESPONSE_CODE: *(long *)destination = http_status; break;
                 case CURLINFO_OS_ERRNO: *(long *)destination = 54L; break;
                 case CURLINFO_SSL_VERIFYRESULT: *(long *)destination = result == 60 ? 20L : 0L; break;
-                case CURLINFO_SIZE_UPLOAD_T: *(curl_off_t *)destination = result ? 0 : 8; break;
+                case CURLINFO_SIZE_UPLOAD_T: *(curl_off_t *)destination = result || source_probe ? 0 : 8; break;
                 case CURLINFO_CAINFO: *(char **)destination = "vs0:data/external/cert/CA_LIST.cer"; break;
                 case CURLINFO_CAPATH: *(char **)destination = NULL; break;
                 default: *(double *)destination = 0.5; break;
@@ -234,6 +249,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
         }
         static int response_write, auth_body_write, auth_header_write;
         static bool valid_bearer_token(const char *t) { (void)t; return true; }
+        static void vp_vita_set_error(const char *message) { (void)message; }
         static void set_last_error(CURLcode r, long s, const char *b, bool t) {
             (void)r; (void)s; (void)b; (void)t;
         }
@@ -257,7 +273,7 @@ class ImageServiceLoggingTest(unittest.TestCase):
             return /*POST_CALL*/;
         }
         int main(void) {
-            char response[128], logs[16384];
+            char response[128], logs[32768];
             ImageAuthResponse auth;
             size_t n;
             capture = tmpfile(); assert(capture != NULL);
@@ -335,6 +351,33 @@ class ImageServiceLoggingTest(unittest.TestCase):
                 error_detail = "";
                 transform_probe = 0;
                 result = 0;
+            }
+            {
+                VpRommConfig config = {true, true};
+                int before, old_closes = closes, old_removals = removals;
+                source_probe = true; transform_probe = 1;
+                http_status = 200;
+                assert(stage_image("https://private-host/image?secret-token", "secret-token", "output", &config));
+                assert(verbose == 1 && debug_callback != NULL && verify_peer == 1 && verify_host == 2);
+                assert(tls_version == 0 && trust_options == 0);
+                result = 77; http_status = 0;
+                error_detail = "error adding trust anchors private-host secret-token";
+                assert(!stage_image("https://private-host/image?secret-token", "secret-token", "output", &config));
+                assert(native_first_error == 0 && native_last_error == 0);
+                assert(legacy_logs == 0 && closes == old_closes+2 && removals == old_removals+1);
+                trace_setup_result = 48; result = 0; http_status = 200; before = performs;
+                assert(stage_image("secret-url", "secret-token", "output", &config));
+                assert(performs == before+1 && verbose == 0);
+                trace_setup_result = 0;
+                rewind(capture); n = fread(logs, 1, sizeof(logs)-1, capture); logs[n] = 0;
+                assert(strstr(logs, "stage=source-start request=1 ") != NULL);
+                assert(strstr(logs, "stage=source-result request=1 curl=0 http=200") != NULL);
+                assert(strstr(logs, "stage=source-result request=2 curl=77 http=0") != NULL);
+                assert(strstr(logs, "stage=source-native-error request=2 openssl_first_error=2006c041") != NULL);
+                assert(strstr(logs, "stage=source-trace request=2 tls_trace=error adding trust anchors") != NULL);
+                assert(strstr(logs, "secret") == NULL && strstr(logs, "private-host") == NULL);
+                assert(fseek(capture, 0, SEEK_END) == 0);
+                source_probe = false; transform_probe = 0; error_detail = "";
             }
             http_status = 200;
             for (int enabled = 0; enabled <= 1; enabled++) {
