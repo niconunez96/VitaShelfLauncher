@@ -12,3 +12,19 @@ generated with Pillow by resizing the 683x671 RGBA source to 128x126 using Lancz
 centering it on a transparent 128x128 canvas, and quantizing to a 256-color,
 8-bit indexed PNG with alpha (FASTOCTREE). The artwork is not cropped or stretched.
 The original source is retained for future edits but is not included in the VPK.
+
+# LiveArea startup and background art
+
+`sources/startup.png` and `sources/bg.png` are the original user-supplied artwork.
+Their authorship and licenses were not specified; no new ownership or license
+claim is made here.
+
+Original SHA-256 values:
+- `sources/startup.png`: `cff4865eafac0b7cf7d78583c3be2a5505d0f1f6ed5238f6782456fd38a0b34a`
+- `sources/bg.png`: `e5b574b00f73ab46d18744d2d6e175b3eb7afe29dddd6d2179586205f85abe56`
+
+`startup.png` (280x158) and `bg0.png` (840x500) were generated with Pillow by
+center-cropping each source to the LiveArea aspect ratio, resizing with Lanczos,
+and quantizing to a 256-color, 8-bit indexed PNG. Each is packaged at
+`sce_sys/livearea/contents/` alongside `template.xml`. The originals are retained
+for future edits but are not included in the VPK.
