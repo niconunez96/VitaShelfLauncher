@@ -89,6 +89,33 @@ static CURL *vp_vita_easy_init_shared(void) {
     return curl;
 }
 
+/* Release retained TLS resources at the batch's download/upload boundaries. */
+static void reset_transform_connection_cache(bool before_upload) {
+    bool had_cache = http_connection_share != NULL;
+    int cleanup_result = -1;
+    FILE *log;
+    if (had_cache) {
+        cleanup_result = (int)curl_share_cleanup(http_connection_share);
+        if (cleanup_result == CURLSHE_OK) {
+            http_connection_share = NULL;
+            vp_vita_http_share_init();
+        }
+        /* A refused cleanup leaves the existing share valid and unchanged. */
+    }
+    (void)sceIoMkdir("ux0:data", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log != NULL) {
+        (void)fprintf(log, "event=image-service stage=transform-cache-reset phase=%s cache_before=%d "
+                      "cleanup_attempted=%d cleanup_result=%d released=%d cache_after=%d\n",
+                      before_upload ? "source-to-upload" : "upload-to-source",
+                      had_cache ? 1 : 0, had_cache ? 1 : 0, cleanup_result,
+                      had_cache && cleanup_result == CURLSHE_OK ? 1 : 0,
+                      http_connection_share != NULL ? 1 : 0);
+        fclose(log);
+    }
+}
+
 typedef struct {
     SceUID fd;
     size_t used;
@@ -270,7 +297,8 @@ static const char *tls_error_reason(const char *detail) {
         "legacy sigalg disallowed", "failed setting cipher list",
         "unable to get local issuer certificate", "Insufficient randomness",
         "Error determining ALPN", "Error setting ALPN", "Failed set SNI",
-        "TLS connect error"
+        "TLS connect error", "error adding trust anchors", "error setting certificate file",
+        "error setting certificate verify locations"
     };
     size_t index;
     if (detail != NULL) {
@@ -1520,6 +1548,129 @@ bool vp_vita_transfer_with_progress(const char *url, const char *bearer_token,
 
 typedef VpBatchHttpResult TransformUploadResult;
 
+typedef struct {
+    unsigned long request;
+    CURLcode errorbuffer_result;
+    CURLcode trace_result;
+    int rng_ready;
+    bool source;
+    char error_detail[CURL_ERROR_SIZE];
+} ImageTransferDiagnostics;
+
+/* Image transfer traces stay filtered even when raw health/auth tracing is enabled. */
+static int image_transfer_tls_debug(CURL *curl, curl_infotype type, char *data,
+                                    size_t size, void *context) {
+    const ImageTransferDiagnostics *diagnostics = context;
+    const char *label;
+    char line[256];
+    size_t length;
+    unsigned long first_error = 0, last_error = 0;
+    bool trust_failure;
+    FILE *log;
+    (void)curl;
+    if (type != CURLINFO_TEXT || data == NULL || size == 0 || diagnostics == NULL) return 0;
+    length = size < sizeof(line) - 1U ? size : sizeof(line) - 1U;
+    memcpy(line, data, length);
+    line[length] = '\0';
+    label = tls_error_reason(line);
+    if (!strcmp(label, "unavailable")) {
+        if (strstr(line, "CAfile:") != NULL)
+            label = strstr(line, "vs0:data/external/cert/CA_LIST.cer") != NULL ?
+                    "ca-file-vita-system" : "ca-file-other";
+        else if (strstr(line, "CApath:") != NULL) label = "ca-directory";
+        else if (strstr(line, "no trust anchors configured") != NULL) label = "trust-store-empty";
+        else if (strstr(line, "SSL certificate verified") != NULL) label = "certificate-verified";
+        else if (strstr(line, "error:") != NULL) label = "openssl-error";
+        else return 0;
+    }
+    trust_failure = !strcmp(label, "error adding trust anchors");
+    if (trust_failure) {
+        /* Curl pops these errors after this callback. Peek before any logging;
+         * never consume or clear the queue used by its TLS implementation. */
+        first_error = ERR_peek_error();
+        last_error = ERR_peek_last_error();
+    }
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log != NULL) {
+        (void)fprintf(log, "event=image-service stage=%s-trace request=%lu tls_trace=%s\n",
+                      diagnostics->source ? "source" : "transform", diagnostics->request, label);
+        if (trust_failure) {
+            const char *first_reason = first_error != 0 ? ERR_reason_error_string(first_error) : NULL;
+            const char *last_reason = last_error != 0 ? ERR_reason_error_string(last_error) : NULL;
+            (void)fprintf(log, "event=image-service stage=%s-native-error request=%lu "
+                          "openssl_first_error=%08lx openssl_last_error=%08lx "
+                          "first_error_present=%d last_error_present=%d "
+                          "first_reason=%.128s last_reason=%.128s\n",
+                          diagnostics->source ? "source" : "transform", diagnostics->request,
+                          first_error, last_error, first_error != 0 ? 1 : 0, last_error != 0 ? 1 : 0,
+                          first_reason != NULL ? first_reason : "unavailable",
+                          last_reason != NULL ? last_reason : "unavailable");
+        }
+        fclose(log);
+    }
+    if (!strcmp(label, "openssl-error"))
+        vp_vita_log_tls_details(line, diagnostics->rng_ready, diagnostics->errorbuffer_result);
+    return 0;
+}
+
+static void start_image_transfer_diagnostics(CURL *curl, ImageTransferDiagnostics *diagnostics,
+                                             curl_off_t input_bytes, bool batch) {
+    static unsigned long sequences[2];
+    FILE *log;
+    diagnostics->request = ++sequences[diagnostics->source ? 1U : 0U];
+    diagnostics->rng_ready = RAND_status();
+    diagnostics->errorbuffer_result = curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, diagnostics->error_detail);
+    diagnostics->trace_result = curl_easy_setopt(curl, CURLOPT_DEBUGFUNCTION, image_transfer_tls_debug);
+    if (diagnostics->trace_result == CURLE_OK)
+        diagnostics->trace_result = curl_easy_setopt(curl, CURLOPT_DEBUGDATA, diagnostics);
+    /* Never enable verbose output without our private-data-filtering callback. */
+    if (diagnostics->trace_result == CURLE_OK)
+        diagnostics->trace_result = curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
+    (void)sceIoMkdir("ux0:data", 0777);
+    (void)sceIoMkdir("ux0:data/vitashelflauncher", 0777);
+    log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log != NULL) {
+        (void)fprintf(log, "event=image-service stage=%s-start request=%lu batch=%d input_bytes=%lld "
+                      "trust=libcurl-default tls_policy=main-default shared_configured=%d "
+                      "errorbuffer_result=%d trace_result=%d\n",
+                      diagnostics->source ? "source" : "transform", diagnostics->request,
+                      batch ? 1 : 0, (long long)input_bytes, http_connection_share != NULL ? 1 : 0,
+                      (int)diagnostics->errorbuffer_result, (int)diagnostics->trace_result);
+        fclose(log);
+    }
+}
+
+static void log_image_transfer_diagnostics(CURL *curl, const ImageTransferDiagnostics *diagnostics,
+                                           CURLcode code, long status, curl_off_t input_bytes,
+                                           const LimitedDownloadFile *output) {
+    char *cainfo = NULL, *capath = NULL;
+    const char *default_cafile;
+    long verify_result = -1, socket_error = -1;
+    curl_off_t sent_bytes = -1;
+    CURLcode verify_info = curl_easy_getinfo(curl, CURLINFO_SSL_VERIFYRESULT, &verify_result);
+    CURLcode socket_info = curl_easy_getinfo(curl, CURLINFO_OS_ERRNO, &socket_error);
+    CURLcode upload_info = curl_easy_getinfo(curl, CURLINFO_SIZE_UPLOAD_T, &sent_bytes);
+    CURLcode cainfo_result = curl_easy_getinfo(curl, CURLINFO_CAINFO, &cainfo);
+    CURLcode capath_result = curl_easy_getinfo(curl, CURLINFO_CAPATH, &capath);
+    FILE *log = fopen("ux0:data/vitashelflauncher/network.log", "a");
+    if (log == NULL) return;
+    /* These queries describe built-in defaults, not proof of a loaded trust store. */
+    default_cafile = cainfo_result != CURLE_OK ? "unavailable" : cainfo == NULL ? "unset" :
+                     !strcmp(cainfo, "vs0:data/external/cert/CA_LIST.cer") ? "vita-system" : "other";
+    (void)fprintf(log, "event=image-service stage=%s-result request=%lu curl=%d http=%ld "
+                  "input_bytes=%lld sent_bytes=%lld upload_info_result=%d response_bytes=%lu exceeded=%d "
+                  "verify_result=%ld verify_info_result=%d os_errno=%ld os_errno_result=%d "
+                  "default_cafile=%s cainfo_result=%d default_capath_set=%d capath_result=%d "
+                  "errorbuffer_result=%d trace_result=%d\n",
+                  diagnostics->source ? "source" : "transform", diagnostics->request,
+                  (int)code, status, (long long)input_bytes, (long long)sent_bytes,
+                  (int)upload_info, (unsigned long)output->used, output->exceeded ? 1 : 0,
+                  verify_result, (int)verify_info, socket_error, (int)socket_info,
+                  default_cafile, (int)cainfo_result, capath != NULL ? 1 : 0, (int)capath_result,
+                  (int)diagnostics->errorbuffer_result, (int)diagnostics->trace_result);
+    fclose(log);
+}
+
 static void capture_transform_retry_after(const char *line, TransformUploadResult *result) {
     static const char prefix[] = "Retry-After:";
     const char *value;
@@ -1565,6 +1716,7 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     DownloadFile upload = {-1};
     LimitedDownloadFile output = {-1,0,output_limit,false};
     char content_header[160];
+    ImageTransferDiagnostics diagnostics = {0};
     CURLcode code = CURLE_OK;
     double total_s = 0.0, connect_s = 0.0, appconnect_s = 0.0;
     bool uploaded = false;
@@ -1597,8 +1749,13 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    start_image_transfer_diagnostics(curl, &diagnostics, source_stat->st_size,
+                                     strncmp(content_type, "multipart/form-data", 19U) == 0);
     code = curl_easy_perform(curl);
     (void)curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &result->status);
+    log_image_transfer_diagnostics(curl, &diagnostics, code, result->status, source_stat->st_size, &output);
+    if (code != CURLE_OK)
+        vp_vita_log_tls_details(diagnostics.error_detail, diagnostics.rng_ready, (int)diagnostics.errorbuffer_result);
     (void)curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_s);
     (void)curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect_s);
     (void)curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &appconnect_s);
@@ -1607,7 +1764,6 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     uploaded = code == CURLE_OK && result->status >= 200 && result->status < 300;
     if (!uploaded) {
         set_last_error(code, result->status, NULL, false);
-        record_http_failure(url, code, result->status, NULL, false);
     }
 
 finish:
@@ -1629,6 +1785,7 @@ static bool stage_image(const char *source_url, const char *bearer_token,
     long status = 0;
     bool downloaded = false;
     char authorization[VP_TEXT + 32];
+    ImageTransferDiagnostics diagnostics = {.source = true};
     if (source_url == NULL || destination == NULL ||
         !valid_bearer_token(bearer_token) ||
         !vp_url_escape(source_url, transfer_url, sizeof(transfer_url)) ||
@@ -1653,8 +1810,12 @@ static bool stage_image(const char *source_url, const char *bearer_token,
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    start_image_transfer_diagnostics(curl, &diagnostics, 0, false);
     result = curl_easy_perform(curl);
     (void)curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    log_image_transfer_diagnostics(curl, &diagnostics, result, status, 0, &source);
+    if (result != CURLE_OK)
+        vp_vita_log_tls_details(diagnostics.error_detail, diagnostics.rng_ready, (int)diagnostics.errorbuffer_result);
     (void)curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_s);
     (void)curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect_s);
     (void)curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &appconnect_s);
@@ -1672,7 +1833,6 @@ static bool stage_image(const char *source_url, const char *bearer_token,
             vp_vita_set_error("Imagen original supera 8 MiB");
         else
             set_last_error(result, status, NULL, false);
-        record_http_failure(transfer_url, result, status, NULL, false);
         goto finish;
     }
 
@@ -1755,6 +1915,10 @@ static bool batch_post_file(const char *url, const char *token, const char *type
     if (!valid_bearer_token(token) || sceIoGetstat(upload,&stat)<0 || stat.st_size<=0 ||
         stat.st_size>(SceOff)(6U*VP_IMAGE_BATCH_SOURCE_MAX+65536U) ||
         !vp_url_escape(url,transform_url,sizeof(transform_url))) return false;
+    if (!batch->upload_phase_started) {
+        batch->upload_phase_started=true;
+        reset_transform_connection_cache(true);
+    }
     for (unsigned attempt=0;attempt<3;attempt++) {
         authorization[0]=0;
         if (official) {
@@ -1791,7 +1955,9 @@ void vp_vita_transform_images(VpImageTransform *images, size_t count,
     VpVitaImageBatch *batch=context;
     VpImageBatchIO io={batch_stage,batch_post_file,batch_retry,batch,batch_cancelled};
     if (!batch || !batch->config) return;
+    batch->upload_phase_started=false;
     vp_image_batch_run(images,count,service_url,&batch->transport,&io);
+    if (batch->upload_phase_started) reset_transform_connection_cache(false);
 }
 
 
