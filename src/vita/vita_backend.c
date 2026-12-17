@@ -1555,7 +1555,90 @@ typedef struct {
     int rng_ready;
     bool source;
     char error_detail[CURL_ERROR_SIZE];
+    bool timed;
+    uint64_t started_us, first_body_us, read_us, write_us;
+    DownloadFile *upload;
+    LimitedDownloadFile *output;
 } ImageTransferDiagnostics;
+
+static size_t image_upload_read(char *data, size_t size, size_t count, void *context) {
+    ImageTransferDiagnostics *d=context;
+    uint64_t started=d->timed?sceKernelGetSystemTimeWide():0;
+    size_t result=file_read(data,size,count,d->upload);
+    if (d->timed) d->read_us+=sceKernelGetSystemTimeWide()-started;
+    return result;
+}
+
+static size_t image_download_write(char *data, size_t size, size_t count, void *context) {
+    ImageTransferDiagnostics *d=context;
+    uint64_t started=d->timed?sceKernelGetSystemTimeWide():0;
+    if (d->timed && size && count && !d->first_body_us) d->first_body_us=started;
+    size_t result=limited_file_write(data,size,count,d->output);
+    if (d->timed) d->write_us+=sceKernelGetSystemTimeWide()-started;
+    return result;
+}
+
+/* Milestones are cumulative from perform(), not separate phase durations.
+ * first_body_ms excludes informational headers such as 100 Continue. */
+static void log_image_request_perf(CURL *curl, const ImageTransferDiagnostics *d,
+                                   const VpRommConfig *config, CURLcode code, long status,
+                                   const TransformUploadResult *server) {
+    double dns=-1, tcp=-1, tls=-1, ready=-1, first=-1, total=-1;
+    double upload_done=-1, body=-1, wait=-1, receive=-1;
+    long connections=-1, redirects=-1;
+    curl_off_t sent=-1, received=-1;
+    FILE *log;
+    if (!d->timed || !config || !config->http_debug) return;
+    (void)curl_easy_getinfo(curl,CURLINFO_NAMELOOKUP_TIME,&dns);
+    (void)curl_easy_getinfo(curl,CURLINFO_CONNECT_TIME,&tcp);
+    (void)curl_easy_getinfo(curl,CURLINFO_APPCONNECT_TIME,&tls);
+    (void)curl_easy_getinfo(curl,CURLINFO_PRETRANSFER_TIME,&ready);
+    (void)curl_easy_getinfo(curl,CURLINFO_STARTTRANSFER_TIME,&first);
+    (void)curl_easy_getinfo(curl,CURLINFO_TOTAL_TIME,&total);
+    (void)curl_easy_getinfo(curl,CURLINFO_NUM_CONNECTS,&connections);
+    (void)curl_easy_getinfo(curl,CURLINFO_REDIRECT_COUNT,&redirects);
+    (void)curl_easy_getinfo(curl,CURLINFO_SIZE_UPLOAD_T,&sent);
+    (void)curl_easy_getinfo(curl,CURLINFO_SIZE_DOWNLOAD_T,&received);
+#if LIBCURL_VERSION_NUM >= 0x080a00
+    curl_off_t last_sent=-1;
+    if (curl_easy_getinfo(curl,CURLINFO_POSTTRANSFER_TIME_T,&last_sent)==CURLE_OK && last_sent>0)
+        upload_done=(double)last_sent/1000000.0;
+#endif
+    if (d->first_body_us) body=(double)(d->first_body_us-d->started_us)/1000000.0;
+    /* Redirected downloads and early error responses do not have this simple
+     * upload/wait/download ordering. Unknown durations stay negative. */
+    if (redirects==0 && code==CURLE_OK && status==200 && body>=0) {
+        if (!d->source && upload_done>=ready && ready>=0 && body>=upload_done)
+            wait=body-upload_done;
+        if (total>=body) receive=total-body;
+    }
+    log=fopen("ux0:data/vitashelflauncher/network.log","a");
+    if (!log) return;
+    (void)fprintf(log,"event=http-perf stage=request-phases kind=%s request=%lu curl=%d http=%ld "
+                  "new_connections=%ld redirects=%ld sent_bytes=%lld received_bytes=%lld "
+                  "dns_done_ms=%.3f tcp_done_ms=%.3f tls_done_ms=%.3f ready_ms=%.3f "
+                  "upload_done_ms=%.3f first_response_ms=%.3f first_body_ms=%.3f total_ms=%.3f "
+                  "post_upload_wait_ms=%.3f receive_ms=%.3f read_io_ms=%.3f write_io_ms=%.3f "
+                  "server_stage_ms=%.3f server_process_ms=%.3f\n",
+                  d->source?"source":"transform",d->request,(int)code,status,connections,redirects,
+                  (long long)sent,(long long)received,dns*1000,tcp*1000,tls*1000,ready*1000,
+                  upload_done*1000,first*1000,body*1000,total*1000,wait*1000,receive*1000,
+                  (double)d->read_us/1000,(double)d->write_us/1000,
+                  server && server->server_timing_present?server->server_stage_ms:-1.0,
+                  server && server->server_timing_present?server->server_process_ms:-1.0);
+    fclose(log);
+}
+
+static void log_image_phase(const VpRommConfig *config, const char *phase,
+                             uint64_t started, bool ok) {
+    if (!config || !config->http_debug) return;
+    uint64_t elapsed=sceKernelGetSystemTimeWide()-started;
+    FILE *log=fopen("ux0:data/vitashelflauncher/network.log","a");
+    if (!log) return;
+    (void)fprintf(log,"event=http-perf stage=batch-phase phase=%s elapsed_ms=%.3f ok=%d\n",
+                  phase,(double)elapsed/1000.0,ok?1:0);
+    fclose(log);
+}
 
 /* Image transfer traces stay filtered even when raw health/auth tracing is enabled. */
 static int image_transfer_tls_debug(CURL *curl, curl_infotype type, char *data,
@@ -1685,6 +1768,19 @@ static void capture_transform_retry_after(const char *line, TransformUploadResul
     result->retry_after[length] = '\0';
 }
 
+static void capture_transform_server_timing(const char *line, TransformUploadResult *result) {
+    double stage, process;
+    int consumed=0;
+    if (strncasecmp(line,"Server-Timing:",14)) return;
+    /* Accept only our bounded numeric schema, never arbitrary header text. */
+    if (sscanf(line+14," stage;dur=%lf, process;dur=%lf%n",&stage,&process,&consumed)!=2 ||
+        !consumed || strspn(line+14+consumed,"\r\n")!=strlen(line+14+consumed) ||
+        !(stage>=0 && stage<=180000 && process>=0 && process<=180000)) return;
+    result->server_timing_present=true;
+    result->server_stage_ms=stage;
+    result->server_process_ms=process;
+}
+
 static size_t transform_header_write(char *data, size_t size, size_t count, void *context) {
     TransformUploadResult *result = context;
     size_t bytes = size * count;
@@ -1694,6 +1790,7 @@ static size_t transform_header_write(char *data, size_t size, size_t count, void
         memcpy(line, data, bytes);
         line[bytes] = '\0';
         capture_transform_retry_after(line, result);
+        capture_transform_server_timing(line, result);
         if (!strncasecmp(line,"Content-Type:",13)) {
             const char *value=line+13;
             while (*value==' ' || *value=='\t') value++;
@@ -1716,7 +1813,8 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     DownloadFile upload = {-1};
     LimitedDownloadFile output = {-1,0,output_limit,false};
     char content_header[160];
-    ImageTransferDiagnostics diagnostics = {0};
+    ImageTransferDiagnostics diagnostics = {.timed=config && config->http_debug,
+                                             .upload=&upload,.output=&output};
     CURLcode code = CURLE_OK;
     double total_s = 0.0, connect_s = 0.0, appconnect_s = 0.0;
     bool uploaded = false;
@@ -1737,11 +1835,11 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     curl_easy_setopt(curl, CURLOPT_URL, url);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_POST, 1L);
-    curl_easy_setopt(curl, CURLOPT_READFUNCTION, file_read);
-    curl_easy_setopt(curl, CURLOPT_READDATA, &upload);
+    curl_easy_setopt(curl, CURLOPT_READFUNCTION, image_upload_read);
+    curl_easy_setopt(curl, CURLOPT_READDATA, &diagnostics);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)source_stat->st_size);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, limited_file_write);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &output);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, image_download_write);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &diagnostics);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, transform_header_write);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, result);
     if (no_redirect) curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
@@ -1751,9 +1849,11 @@ static bool post_transform(const char *url, const SceIoStat *source_stat,
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     start_image_transfer_diagnostics(curl, &diagnostics, source_stat->st_size,
                                      strncmp(content_type, "multipart/form-data", 19U) == 0);
+    diagnostics.started_us=diagnostics.timed?sceKernelGetSystemTimeWide():0;
     code = curl_easy_perform(curl);
     (void)curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &result->status);
     log_image_transfer_diagnostics(curl, &diagnostics, code, result->status, source_stat->st_size, &output);
+    log_image_request_perf(curl,&diagnostics,config,code,result->status,result);
     if (code != CURLE_OK)
         vp_vita_log_tls_details(diagnostics.error_detail, diagnostics.rng_ready, (int)diagnostics.errorbuffer_result);
     (void)curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_s);
@@ -1785,7 +1885,8 @@ static bool stage_image(const char *source_url, const char *bearer_token,
     long status = 0;
     bool downloaded = false;
     char authorization[VP_TEXT + 32];
-    ImageTransferDiagnostics diagnostics = {.source = true};
+    ImageTransferDiagnostics diagnostics = {.source=true,.timed=config && config->http_debug,
+                                             .output=&source};
     if (source_url == NULL || destination == NULL ||
         !valid_bearer_token(bearer_token) ||
         !vp_url_escape(source_url, transfer_url, sizeof(transfer_url)) ||
@@ -1802,8 +1903,8 @@ static bool stage_image(const char *source_url, const char *bearer_token,
     }
     curl_easy_setopt(curl, CURLOPT_URL, transfer_url);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, limited_file_write);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &source);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, image_download_write);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &diagnostics);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION,
                      bearer_token != NULL && bearer_token[0] != '\0' ? 0L : 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
@@ -1811,9 +1912,11 @@ static bool stage_image(const char *source_url, const char *bearer_token,
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     start_image_transfer_diagnostics(curl, &diagnostics, 0, false);
+    diagnostics.started_us=diagnostics.timed?sceKernelGetSystemTimeWide():0;
     result = curl_easy_perform(curl);
     (void)curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     log_image_transfer_diagnostics(curl, &diagnostics, result, status, 0, &source);
+    log_image_request_perf(curl,&diagnostics,config,result,status,NULL);
     if (result != CURLE_OK)
         vp_vita_log_tls_details(diagnostics.error_detail, diagnostics.rng_ready, (int)diagnostics.errorbuffer_result);
     (void)curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total_s);
@@ -1911,18 +2014,23 @@ static bool batch_post_file(const char *url, const char *token, const char *type
     VpVitaImageBatch *batch=context;
     char authorization[VP_TEXT+VP_IMAGE_SESSION_TOKEN_MAX+32], session[VP_IMAGE_SESSION_TOKEN_MAX];
     SceIoStat stat;
-    bool official=vp_image_session_active(), refreshed=false, waited=false;
+    bool official=batch->official_upload, refreshed=false, waited=false;
     if (!valid_bearer_token(token) || sceIoGetstat(upload,&stat)<0 || stat.st_size<=0 ||
         stat.st_size>(SceOff)(6U*VP_IMAGE_BATCH_SOURCE_MAX+65536U) ||
         !vp_url_escape(url,transform_url,sizeof(transform_url))) return false;
     if (!batch->upload_phase_started) {
         batch->upload_phase_started=true;
+        uint64_t started=sceKernelGetSystemTimeWide();
         reset_transform_connection_cache(true);
+        log_image_phase(batch->config,"source-to-upload",started,true);
     }
     for (unsigned attempt=0;attempt<3;attempt++) {
         authorization[0]=0;
         if (official) {
-            if (!vp_image_session_ensure(url) || !vp_image_session_token(session,sizeof(session))) return false;
+            uint64_t started=sceKernelGetSystemTimeWide();
+            bool authenticated=vp_image_session_ensure(url) && vp_image_session_token(session,sizeof(session));
+            log_image_phase(batch->config,"session",started,authenticated);
+            if (!authenticated) return false;
             (void)snprintf(authorization,sizeof(authorization),"Authorization: Bearer %s",session);
         } else if (token && *token)
             (void)snprintf(authorization,sizeof(authorization),"Authorization: Bearer %s",token);
@@ -1932,17 +2040,23 @@ static bool batch_post_file(const char *url, const char *token, const char *type
         if (!official) return result->status>0;
         if (result->status==401 && !refreshed) { vp_image_session_invalidate(); refreshed=true; }
         else if (result->status==429 && !waited) {
-            (void)vp_image_session_wait_retry_after(result->retry_after); waited=true;
+            uint64_t started=sceKernelGetSystemTimeWide();
+            bool ok=vp_image_session_wait_retry_after(result->retry_after); waited=true;
+            log_image_phase(batch->config,"backoff",started,ok);
         } else return result->status>0;
     }
     return false;
 }
 
 static void batch_retry(unsigned status, const char *retry_after, void *context) {
-    (void)context;
-    if (!vp_image_session_active()) return;
+    VpVitaImageBatch *batch=context;
+    if (!batch->official_upload) return;
     if (status==401) vp_image_session_invalidate();
-    else if (status==429) (void)vp_image_session_wait_retry_after(retry_after);
+    else if (status==429) {
+        uint64_t started=sceKernelGetSystemTimeWide();
+        bool ok=vp_image_session_wait_retry_after(retry_after);
+        log_image_phase(batch->config,"backoff",started,ok);
+    }
 }
 
 static bool batch_cancelled(void *context) {
@@ -1950,14 +2064,42 @@ static bool batch_cancelled(void *context) {
     return batch->cancelled && batch->cancelled(batch->cancel_context);
 }
 
+static uint64_t batch_clock_us(void *context) {
+    (void)context;
+    return sceKernelGetSystemTimeWide();
+}
+
 void vp_vita_transform_images(VpImageTransform *images, size_t count,
                                const char *service_url, void *context) {
     VpVitaImageBatch *batch=context;
-    VpImageBatchIO io={batch_stage,batch_post_file,batch_retry,batch,batch_cancelled};
-    if (!batch || !batch->config) return;
+    if (!batch || !batch->config || !images || !count || count>VP_IMAGE_BATCH_MAX || !service_url) return;
+    batch->official_upload=vp_image_session_active();
+    VpImageBatchIO io={.stage=batch_stage,.post=batch_post_file,.retry=batch_retry,
+                      .context=batch,.cancelled=batch_cancelled,
+                      .single_only=true,
+                      .clock_us=batch->config->http_debug?batch_clock_us:NULL};
+    uint64_t started=batch_clock_us(batch);
     batch->upload_phase_started=false;
     vp_image_batch_run(images,count,service_url,&batch->transport,&io);
-    if (batch->upload_phase_started) reset_transform_connection_cache(false);
+    if (batch->upload_phase_started) {
+        uint64_t reset_started=batch_clock_us(batch);
+        reset_transform_connection_cache(false);
+        log_image_phase(batch->config,"upload-to-source",reset_started,true);
+    }
+    if (batch->config->http_debug) {
+        const VpImageBatchMetrics *m=&batch->transport.metrics;
+        FILE *log=fopen("ux0:data/vitashelflauncher/network.log","a");
+        if (log) {
+            (void)fprintf(log,"event=http-perf stage=batch images=%u staged=%u post_calls=%u attempted_parts=%u ready=%u "
+                          "official=%d single=1 total_ms=%.3f stage_ms=%.3f prepare_ms=%.3f publish_ms=%.3f\n",
+                          (unsigned)count,(unsigned)m->staged,(unsigned)m->posts,(unsigned)m->parts,
+                          (unsigned)m->ready,batch->official_upload?1:0,
+                          (double)(batch_clock_us(batch)-started)/1000.0,
+                          (double)m->stage_us/1000.0,(double)m->prepare_us/1000.0,
+                          (double)m->publish_us/1000.0);
+            fclose(log);
+        }
+    }
 }
 
 

@@ -94,6 +94,7 @@ build/test_integrations: src/core/integrations.c tests/test_integrations.c inclu
 
 test-image-batch:
 	python3 tests/test_image_batch_transport.py
+	python3 -B tests/test_image_single_http.py
 
 test-image-service-auth: build/test_image_service_auth
 	build/test_image_service_auth

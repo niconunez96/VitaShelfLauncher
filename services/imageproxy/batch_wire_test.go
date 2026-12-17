@@ -66,7 +66,7 @@ int main(int argc,char **argv) {
     VpImageTransform images[6];
     for (unsigned i=0;i<6;i++)
         images[i]=(VpImageTransform){"https://romm/source","",i%2?"background.png":"cover.png",i%2!=0,false};
-    VpImageBatchTransport state={0}; VpImageBatchIO io={stage,post,NULL,NULL,NULL};
+    VpImageBatchTransport state={0}; VpImageBatchIO io={.stage=stage,.post=post};
     vp_image_batch_run(images,6,"https://service/image",&state,&io);
     return 0;
 }

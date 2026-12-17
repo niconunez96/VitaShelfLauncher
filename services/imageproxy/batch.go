@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
 	"io"
 	"mime"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +24,8 @@ const (
 	maxBatchPNG    = 4 << 20
 	batchOverhead  = 64 << 10
 )
+
+var batchSequence atomic.Uint64
 
 type stagedImage struct {
 	id, path, mode, trim string
@@ -32,6 +36,11 @@ type stagedImage struct {
 type batchResult struct {
 	status int
 	data   []byte
+}
+
+type batchTiming struct {
+	queuedAt                     time.Time
+	queue, decode, scale, encode time.Duration
 }
 
 // A context-aware reader stops staging between reads; server read deadlines bound
@@ -60,6 +69,8 @@ func (r *countedReader) Read(p []byte) (int, error) {
 }
 
 func (service *handler) handleBatch(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
+	sequence := batchSequence.Add(1)
 	installation := ""
 	if service.auth != nil {
 		var ok bool
@@ -137,6 +148,8 @@ func (service *handler) handleBatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	results := make([]batchResult, len(images))
+	timings := make([]batchTiming, len(images))
+	stagedAt := time.Now()
 	jobs := make(chan int)
 	var workers sync.WaitGroup
 	for worker := 0; worker < min(3, len(images)); worker++ {
@@ -145,13 +158,15 @@ func (service *handler) handleBatch(w http.ResponseWriter, r *http.Request) {
 				if !service.acquireTransform(r.Context()) {
 					return
 				}
-				results[index] = service.transformStaged(r.Context(), images[index])
+				timings[index].queue = time.Since(timings[index].queuedAt)
+				results[index] = service.transformStaged(r.Context(), images[index], &timings[index])
 				service.releaseTransform()
 			}
 		})
 	}
 dispatch:
 	for index := range images {
+		timings[index].queuedAt = time.Now()
 		select {
 		case <-r.Context().Done():
 			break dispatch
@@ -163,6 +178,24 @@ dispatch:
 	if r.Context().Err() != nil {
 		return
 	}
+	processedAt := time.Now()
+	for index, timing := range timings {
+		service.logger.Printf("event=image-batch stage=transform request=%d part=%d status=%d source_bytes=%d output_bytes=%d queue_ms=%.3f decode_ms=%.3f scale_ms=%.3f encode_ms=%.3f",
+			sequence, index, results[index].status, images[index].size, len(results[index].data),
+			float64(timing.queue)/float64(time.Millisecond), float64(timing.decode)/float64(time.Millisecond),
+			float64(timing.scale)/float64(time.Millisecond), float64(timing.encode)/float64(time.Millisecond))
+	}
+	// Completed before response headers; response writing is logged separately.
+	w.Header().Set("Server-Timing", fmt.Sprintf("stage;dur=%.3f, process;dur=%.3f",
+		float64(stagedAt.Sub(started))/float64(time.Millisecond), float64(processedAt.Sub(stagedAt))/float64(time.Millisecond)))
+	responseStarted := time.Now()
+	complete := false
+	defer func() {
+		service.logger.Printf("event=image-batch stage=request request=%d images=%d source_bytes=%d stage_ms=%.3f process_ms=%.3f write_ms=%.3f total_ms=%.3f cancelled=%t complete=%t",
+			sequence, len(images), sourceBytes, float64(stagedAt.Sub(started))/float64(time.Millisecond),
+			float64(processedAt.Sub(stagedAt))/float64(time.Millisecond), float64(time.Since(responseStarted))/float64(time.Millisecond),
+			float64(time.Since(started))/float64(time.Millisecond), r.Context().Err() != nil, complete)
+	}()
 	output := multipart.NewWriter(w)
 	w.Header().Set("Content-Type", "multipart/mixed; boundary="+output.Boundary())
 	w.Header().Set("Cache-Control", service.cacheControl)
@@ -187,7 +220,7 @@ dispatch:
 			return
 		}
 	}
-	_ = output.Close()
+	complete = output.Close() == nil
 }
 
 func (service *handler) stageBatch(reader *multipart.Reader, dir string) ([]stagedImage, error) {
@@ -258,17 +291,19 @@ func (b *boundedPNG) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 
-func (service *handler) transformStaged(ctx context.Context, in stagedImage) batchResult {
+func (service *handler) transformStaged(ctx context.Context, in stagedImage, timing *batchTiming) batchResult {
 	failure := batchResult{422, []byte("could not decode source image\n")}
 	if ctx.Err() != nil {
 		return failure
 	}
+	started := time.Now()
 	file, err := os.Open(in.path)
 	if err != nil {
 		return batchResult{500, []byte("could not read staged image\n")}
 	}
 	source, err := service.decodeImage(contextReader{ctx, file})
 	_ = file.Close()
+	timing.decode = time.Since(started)
 	if err != nil {
 		if errors.Is(err, errSourceTooLarge) || errors.Is(err, errTooManyPixels) {
 			failure.data = []byte(err.Error() + "\n")
@@ -278,6 +313,7 @@ func (service *handler) transformStaged(ctx context.Context, in stagedImage) bat
 	if ctx.Err() != nil {
 		return failure
 	}
+	started = time.Now()
 	if in.trim == "alpha" {
 		source = trimTransparent(source)
 	}
@@ -286,11 +322,15 @@ func (service *handler) transformStaged(ctx context.Context, in stagedImage) bat
 	} else {
 		source = centerCropAndScale(source, in.width, in.height)
 	}
+	timing.scale = time.Since(started)
 	if ctx.Err() != nil {
 		return failure
 	}
 	output := boundedPNG{*bytes.NewBuffer(make([]byte, 0, maxBatchPNG))}
-	if err := png.Encode(&output, source); err != nil {
+	started = time.Now()
+	err = png.Encode(&output, source)
+	timing.encode = time.Since(started)
+	if err != nil {
 		return batchResult{500, []byte("could not encode image\n")}
 	}
 	return batchResult{200, output.Bytes()}
