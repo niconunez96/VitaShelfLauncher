@@ -418,6 +418,12 @@ int main(void) {
     assert(!vp_ui_touch_view_toggle(803,513));
     {
         VpUiRect closed=vp_ui_library_panel(0.f),open=vp_ui_library_panel(1.f);
+        for (int i=0;i<VP_PICKER_ROWS;i++) {
+            VpUiRect r=vp_ui_picker_row(i,1.f);
+            assert(r.y+r.h<open.y+open.h-56);
+            assert(vp_ui_touch_library_panel_row(1.f,r.x,r.y,VP_LIBRARY_MODAL_FOLDER,VP_PICKER_ROWS)==i);
+            assert(vp_ui_touch_library_panel_row(1.f,r.x+r.w,r.y,VP_LIBRARY_MODAL_ADD,VP_PICKER_ROWS)==-1);
+        }
         assert(closed.x>=960 && open.x>480 && open.x+open.w<=936);
         assert(vp_ui_library_panel(-1.f).x==closed.x);
         assert(vp_ui_library_panel(2.f).x==open.x);

@@ -431,6 +431,12 @@ static void information_icon(VpUiRect cover,size_t item) {
         information_targets[information_count++]=(VpUiInfoTarget){cover,item};
 }
 
+static void romm_badge(const VpUiFrame *f,int x,int y) {
+    if (x<0 || x+60>960 || y<0 || y+22>544) return;
+    round_rect(x,y,60,22,7,C(13,32,79,240));
+    text(f,VP_TYPE_GRID_TITLE,x+6,y+16,48,C(143,227,255,255),"RomM");
+}
+
 static void carousel_card(const VpUiFrame *f,int position,int base) {
     size_t index=vp_ui_wrap_index(base+position,f->visible_count);
     VpUiRect r;
@@ -439,7 +445,9 @@ static void carousel_card(const VpUiFrame *f,int position,int base) {
     r=vp_ui_carousel_motion_tile(&carousel_motion,base+position);
     weight=vp_ui_carousel_motion_focus(&carousel_motion,base+position);
     tint=alpha(mix(C(245,248,255,255),0xffffffffu,weight),(unsigned int)(210+45.f*weight));
-    cover(f->covers[position+VP_UI_CAROUSEL_REACH],&f->app->catalog.items[f->visible[index]],r,tint);
+    const VpItem *item=&f->app->catalog.items[f->visible[index]];
+    cover(f->covers[position+VP_UI_CAROUSEL_REACH],item,r,tint);
+    if (item->source==VP_SOURCE_ROMM) romm_badge(f,r.x+6,r.y+r.h-28);
     if (position) vita2d_draw_rectangle(r.x,r.y+r.h+4,r.w,18,C(148,175,233,35));
     else focus(r);
     information_icon(r,f->visible[index]);
@@ -491,6 +499,7 @@ static void roms(const VpUiFrame *f) {
             }
             if (item->favorite) icon("ui_star",r.x+r.w-26,r.y+56,20);
             icon(item->installed?"ui_check":"ui_download",r.x+5,r.y+5,19);
+            if (item->source==VP_SOURCE_ROMM) romm_badge(f,r.x+28,r.y+5);
             information_icon(r,f->visible[i]);
         }
         vita2d_disable_clipping();
@@ -506,7 +515,9 @@ static void roms(const VpUiFrame *f) {
             VpUiRect r=vp_ui_scrolled_list_row(i,scroll); bool active=i==pos;
             if (active) glass(r,true,false);
             fit(f->covers[i-start],r.x+10,r.y+4,38,40,0xffffffffu);
-            vp_ui_text(f->font,VP_TYPE_LIST_TITLE,active,r.x+62,r.y+29,r.w-74,
+            int badge_space=item->source==VP_SOURCE_ROMM ? 68 : 0;
+            if (badge_space) romm_badge(f,r.x+r.w-72,r.y+13);
+            vp_ui_text(f->font,VP_TYPE_LIST_TITLE,active,r.x+62,r.y+29,r.w-74-badge_space,
                        item->hidden?alpha(panel_primary,140):panel_primary,item->title);
             if (item->hidden) hidden_overlay((VpUiRect){r.x+10,r.y+4,38,40});
         }
@@ -970,6 +981,9 @@ static void render_library_modal(const VpUiFrame *f) {
     /* Main computed these rows with the effective per-ROM launch capabilities. */
     bool states=item && f->library_modal_rows>(arcade?VP_LIBRARY_ACTIONS_ARCADE_ROWS:VP_LIBRARY_ACTIONS_ROWS);
     const char *title=vp_tr(f->library_modal==VP_LIBRARY_MODAL_ACTIONS?"Acciones del juego":
+        f->library_modal==VP_LIBRARY_MODAL_ADD?"Añadir plataforma":
+        f->library_modal==VP_LIBRARY_MODAL_FOLDER?"Seleccionar carpeta":
+        f->library_modal==VP_LIBRARY_MODAL_REMOVE?"¿Quitar ruta?":
         f->library_modal==VP_LIBRARY_MODAL_CORES?"Núcleo arcade":
         f->library_modal==VP_LIBRARY_MODAL_PLATFORM?"Opciones de plataforma":"Filtros de biblioteca");
     const char *close_label=vp_tr(f->library_modal==VP_LIBRARY_MODAL_CORES?"Volver":"Cerrar");
@@ -981,6 +995,34 @@ static void render_library_modal(const VpUiFrame *f) {
     round_rect(card.x,card.y,card.w,card.h,20,C(12,19,40,255));
     /* Text coordinates are baselines: leave room above the 30px title glyphs. */
     text(f,VP_TYPE_PAGE_TITLE,card.x+24,card.y+54,card.w-48,primary,title);
+    if (f->library_modal==VP_LIBRARY_MODAL_ADD || f->library_modal==VP_LIBRARY_MODAL_FOLDER) {
+        bool folder=f->library_modal==VP_LIBRARY_MODAL_FOLDER;
+        if (folder) {
+            const char *path=*f->folder_path ? f->folder_path : vp_tr("Almacenamiento");
+            if (f->picker_first) text(f,VP_TYPE_SETTINGS_ROW,card.x+24,card.y+82,30,primary,"<");
+            if (f->picker_first+VP_PICKER_ROWS<(size_t)f->library_modal_rows)
+                text(f,VP_TYPE_SETTINGS_ROW,card.x+card.w-40,card.y+82,30,primary,">");
+            text(f,VP_TYPE_FOOTER,card.x+60,card.y+82,card.w-120,secondary,path);
+        }
+        for (size_t i=0;i<VP_PICKER_ROWS && f->picker_first+i<(size_t)f->library_modal_rows;i++) {
+            VpUiRect r=vp_ui_picker_row(i,f->library_modal_progress);
+            bool selected=f->picker_first+i==f->library_modal_row;
+            if (selected) round_rect(r.x,r.y,r.w,r.h,10,C(40,56,86,255));
+            vp_ui_text(f->font,VP_TYPE_SETTINGS_ROW,selected,r.x+12,r.y+25,r.w-24,primary,f->picker_names[i]);
+        }
+        if (!f->library_modal_rows) text(f,VP_TYPE_DESCRIPTION,card.x+28,card.y+130,380,secondary,"Sin carpetas");
+        button(0,card.x+26,hint_y);
+        text(f,VP_TYPE_FOOTER,card.x+43,hint_y+5,75,secondary,folder?"Abrir":"Elegir");
+        if (folder && *f->folder_path) {
+            button(3,card.x+128,hint_y);
+            text(f,VP_TYPE_FOOTER,card.x+145,hint_y+5,170,secondary,"Usar carpeta");
+        }
+        button(1,card.x+330,hint_y);
+        text(f,VP_TYPE_FOOTER,card.x+348,hint_y+5,86,secondary,"Volver");
+        return;
+    }
+    if ((f->library_modal==VP_LIBRARY_MODAL_PLATFORM || f->library_modal==VP_LIBRARY_MODAL_REMOVE) && f->folder_path)
+        text(f,VP_TYPE_FOOTER,card.x+24,card.y+82,card.w-48,secondary,f->folder_path);
     rows=f->library_modal_rows>0?f->library_modal_rows:
         f->library_modal==VP_LIBRARY_MODAL_ACTIONS?VP_LIBRARY_ACTIONS_ROWS:
         f->library_modal==VP_LIBRARY_MODAL_PLATFORM?VP_LIBRARY_PLATFORM_ROWS:VP_LIBRARY_FILTERS_ROWS;
@@ -999,6 +1041,8 @@ static void render_library_modal(const VpUiFrame *f) {
         } else if (f->library_modal==VP_LIBRARY_MODAL_CORES) {
             const VpArcadeCore *core=vp_arcade_core((size_t)index);
             label=core!=NULL?core->label:vp_tr("Automático");
+        } else if (f->library_modal==VP_LIBRARY_MODAL_REMOVE) {
+            label=index==0?"Cancelar":"Quitar ruta personalizada";
         } else if (f->library_modal==VP_LIBRARY_MODAL_PLATFORM) {
             const char *platform=f->groups!=NULL && f->app->selected_platform<f->group_count
                 ? f->groups[f->app->selected_platform].platform : NULL;
@@ -1006,6 +1050,9 @@ static void render_library_modal(const VpUiFrame *f) {
                 vp_library_platform_hidden(&f->app->library_filters, platform))
                 label=platforms[1];
             else if (index==0) label=platforms[0];
+            else if (index==1 && rows>2) label=rows==5?"Cambiar ruta personalizada":"Establecer ruta personalizada";
+            else if (index==2 && rows==5) label="Volver a explorar";
+            else if (index==3 && rows==5) label="Quitar ruta personalizada";
             else label=platforms[2];
         } else {
             if (index==0) label=f->app->library_filters.show_hidden?filters[0]:filters[1];
@@ -1046,7 +1093,11 @@ static void footer(const VpUiFrame *f) {
     round_rect(80,504,28,19,5,C(225,235,255,210));
     text(f,VP_TYPE_FOOTER,50,519,18,C(26,47,91,255),"L");
     text(f,VP_TYPE_FOOTER,87,519,18,C(26,47,91,255),"R");
-    text(f,VP_TYPE_FOOTER,121,518,210,C(20,40,83,255),"Cambiar sección");
+    if (platforms && f->can_add_platform) {
+        round_rect(117,502,57,22,5,C(225,235,255,210));
+        text(f,VP_TYPE_FOOTER,121,518,51,C(20,40,83,255),"START");
+        text(f,VP_TYPE_FOOTER,180,518,159,C(20,40,83,255),"Añadir plataforma");
+    } else text(f,VP_TYPE_FOOTER,121,518,210,C(20,40,83,255),"Cambiar sección");
     vita2d_draw_line(341,502,341,524,C(116,146,206,120));
     if (roms) {
         const VpItem *item=&f->app->catalog.items[f->visible[f->selected_position]];

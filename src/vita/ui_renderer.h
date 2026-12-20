@@ -22,6 +22,10 @@ typedef struct {
     VpLibraryModal library_modal;
     size_t library_modal_row;
     int library_modal_rows;
+    bool can_add_platform;
+    const char *folder_path;
+    const char *picker_names[VP_PICKER_ROWS];
+    size_t picker_first;
     float library_modal_progress;
     const VpStateScreen *states;
     vita2d_texture *state_previews[VP_STATE_SLOTS+1];

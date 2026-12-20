@@ -103,8 +103,13 @@ build/test_image_service_auth: src/core/image_service_auth.c include/image_servi
 	@mkdir -p build
 	$(CC) $(CFLAGS) src/core/image_service_auth.c tests/test_image_service_auth.c -o $@
 
-test-local-library: build/test_local_library
+test-local-library: build/test_local_library build/test_rom_folders
 	build/test_local_library
+	build/test_rom_folders
+
+build/test_rom_folders: src/core/vitashelflauncher.c src/core/vita_titles.c src/vita/rom_folders.c tests/test_rom_folders.c
+	mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/vita $^ -o $@
 
 build/test_local_library: src/core/vita_titles.c src/core/vitashelflauncher.c src/vita/local_library.c tests/test_local_library.c include/vita_titles.h
 	@mkdir -p build

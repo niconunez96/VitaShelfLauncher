@@ -621,6 +621,7 @@ static void check_touch_scroll(VpUiFrame *frame,VpApp *app,cairo_surface_t *canv
     /* Signed preview bases must paint identically after handing back a wrapped selection. */
     for (int direction=0;direction<2;direction++) {
         app->selected_item=direction?11:0;
+        frame->selected_position=app->selected_item;
         frame->touch_scrolling=true;
         frame->carousel_base=direction?-1:12;
         frame->touch_scroll=(float)frame->carousel_base;
@@ -633,6 +634,7 @@ static void check_touch_scroll(VpUiFrame *frame,VpApp *app,cairo_surface_t *canv
             assert(image_pixel(snapshot,stride,x,y)==image_pixel(current,stride,x,y));
     }
     app->selected_item=0;
+    frame->selected_position=0;
     frame->touch_scrolling=false; frame->list_scroll=0;
     free(snapshot);
 }

@@ -51,6 +51,13 @@ static int vp_ui_touch_information(int x,int y,VpUiRect *anchor) { (void)x;(void
 static bool language_selector_active;
 static int language_selector_option;
 static size_t library_modal_row;
+#include "rom_folders.h"
+enum { SCE_CTRL_START=8192 };
+static int missing_systems[VP_FOLDER_SYSTEMS], folder_system=-1;
+static size_t missing_count;
+static bool folder_scan_pending;
+static VpBrowser browser;
+static VpFolders folders;
 static unsigned long long library_modal_opened_at;
 static VpLaunchConfig launch_config;
 static int config_saves;
@@ -156,8 +163,14 @@ int main(int argc,char **argv) {
         assert(!strcmp(platform_groups[app.selected_platform].platform,"snes"));
         assert(touch_navigation_pressed(620,513)==SCE_CTRL_SQUARE);
         shortcuts(SCE_CTRL_SQUARE); assert(library_modal==VP_LIBRARY_MODAL_PLATFORM);
-        assert(library_modal_rows()==2);
-        handle_library_modal_input(SCE_CTRL_UP); assert(library_modal_row==1);
+        assert(library_modal_rows()==3);
+        handle_library_modal_input(SCE_CTRL_DOWN);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_FOLDER && folder_system==vp_folder_system("snes"));
+        handle_library_modal_input(SCE_CTRL_CIRCLE);
+        assert(library_modal==VP_LIBRARY_MODAL_NONE && !folder_scan_pending);
+        shortcuts(SCE_CTRL_SQUARE);
+        handle_library_modal_input(SCE_CTRL_UP); assert(library_modal_row==2);
         handle_library_modal_input(SCE_CTRL_DOWN); assert(library_modal_row==0);
         handle_library_modal_input(SCE_CTRL_CROSS);
         assert(vp_library_platform_hidden(&app.library_filters,"snes"));
@@ -341,6 +354,7 @@ class LibraryStateTests(unittest.TestCase):
             "static bool save_library_preferences(", "static bool load_library_preferences(",
             "static void refresh_catalog_view_cache(", "static void close_library_modal(",
             "static size_t arcade_core_index(", "static void open_library_modal(",
+            "static void browse_folder(", "static void save_folder(", "static size_t picker_first(",
             "static void persist_library_preferences(",
             "static void handle_library_modal_input("))
         start = SOURCE.index("        VpItem *completed = vp_catalog_find(&app->catalog, item.id);")
@@ -351,7 +365,7 @@ class LibraryStateTests(unittest.TestCase):
         touch = SOURCE[start:end] + "return 0;\n}\n"
         cls.binary = cls.directory / "library-state"
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
-                        "-x", "c", "-", "src/core/vitashelflauncher.c", "src/core/vita_titles.c",
+                        "-x", "c", "-", "src/core/vitashelflauncher.c", "src/core/vita_titles.c", "src/vita/rom_folders.c",
                          "src/core/library_preferences.c", "src/vita/ui_presentation.c", "src/core/i18n.c",
                          "src/core/savestates.c", "src/vita/savestate_session.c",
                     "-lm", "-o", str(cls.binary)],

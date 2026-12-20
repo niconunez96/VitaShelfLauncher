@@ -31,6 +31,7 @@
 #include "library_preferences.h"
 #include "vita_thread_priority.h"
 #include "local_library.h"
+#include "rom_folders.h"
 #include "integrations.h"
 #include "image_service_auth.h"
 #include "image_service.h"
@@ -86,6 +87,12 @@ static bool image_check_silent_request;
 static VpConnectionState steamgrid_state, image_service_state;
 static unsigned long integration_revision;
 static bool local_scan_pending=true;
+static bool folder_scan_pending;
+static VpFolders folders;
+static int missing_systems[VP_FOLDER_SYSTEMS];
+static size_t missing_count;
+static int folder_system=-1;
+static VpBrowser browser;
 static char catalog_server[VP_URL];
 static char catalog_synced_at[32];
 static bool settings_ime_active;
@@ -155,7 +162,13 @@ static int library_modal_rows(void) {
                    ? VP_LIBRARY_ACTIONS_ARCADE_ROWS : VP_LIBRARY_ACTIONS_ROWS)+item_has_savestates(item);
     }
     if (library_modal == VP_LIBRARY_MODAL_CORES) return (int)vp_arcade_core_count();
-    if (library_modal == VP_LIBRARY_MODAL_PLATFORM) return VP_LIBRARY_PLATFORM_ROWS;
+    if (library_modal==VP_LIBRARY_MODAL_ADD) return (int)missing_count;
+    if (library_modal==VP_LIBRARY_MODAL_FOLDER) return (int)browser.count;
+    if (library_modal==VP_LIBRARY_MODAL_REMOVE) return 2;
+    if (library_modal==VP_LIBRARY_MODAL_PLATFORM) {
+        if (folder_system<0) return VP_LIBRARY_PLATFORM_ROWS;
+        return *folders.paths[folder_system] ? 5 : 3;
+    }
     return VP_LIBRARY_FILTERS_ROWS;
 }
 
@@ -168,6 +181,7 @@ typedef enum {
     VP_JOB_INSTALL_HOMEBREW,
     VP_JOB_SYNC_COVERS,
     VP_JOB_SCAN_LOCAL,
+    VP_JOB_SCAN_FOLDERS,
     VP_JOB_CHECK_STEAMGRID,
     VP_JOB_CHECK_IMAGES,
     VP_JOB_SYNC_STEAMGRID,
@@ -205,6 +219,8 @@ typedef struct {
     VpConnectionState connection_state;
     bool image_check_silent;
     size_t omitted;
+    VpFolders folders;
+    bool folder_partial;
     size_t covers_missing;
     VpUiSyncStatus sync;
     VpStateTask states;
@@ -244,6 +260,7 @@ static struct {
 static const char *background_job_label(VpJobKind kind) {
     switch (kind) {
         case VP_JOB_SCAN_LOCAL: return vp_tr("búsqueda de juegos instalados");
+        case VP_JOB_SCAN_FOLDERS: return vp_tr("Búsqueda de ROM locales");
         case VP_JOB_VALIDATE_ROMM: return vp_tr("comprobación de RomM");
         case VP_JOB_SYNC_PROVIDERS: return vp_tr("sincronización del catálogo");
         case VP_JOB_PAIR_AND_SYNC: return vp_tr("canje del código de RomM");
@@ -463,7 +480,7 @@ static bool save_catalog_cache(const VpCatalog *catalog, const VpRommConfig *con
     written = fwrite(magic, 1, sizeof(magic), file) == sizeof(magic) &&
               fwrite(&version, sizeof(version), 1, file) == 1 &&
               fwrite(config->base_url, sizeof(config->base_url), 1, file) == 1 &&
-              fwrite(catalog, sizeof(*catalog), 1, file) == 1;
+              fwrite(catalog, sizeof(VpCacheV4), 1, file) == 1;
     if (fclose(file) != 0 || !written) {
         (void)sceIoRemove(VP_CATALOG_CACHE_PARTIAL);
         return false;
@@ -835,6 +852,7 @@ static void refresh_downloaded_items(VpApp *app) {
 static void apply_provider_catalog(VpApp *app, const VpCatalog *catalog) {
     if (app == NULL || catalog == NULL) return;
     catalog_omitted=vp_catalog_replace_providers(&app->catalog,catalog);
+    for (int i=0;i<VP_FOLDER_SYSTEMS;i++) if (*folders.paths[i]) folder_scan_pending=true;
     (void)load_library_preferences(app);
     app->library_level = VP_LEVEL_PLATFORMS;
     app->active_platform[0] = '\0';
@@ -1048,6 +1066,9 @@ static void *background_job_run(void *context) {
         succeeded=vp_local_scan(&job->catalog,"ux0:app","ur0:appmeta",&job->omitted);
         if (succeeded) for (size_t i=0;i<job->catalog.count;i++)
             (void)vp_local_artwork_load(&job->catalog.items[i],VP_ARTWORK_CACHE);
+    } else if (kind == VP_JOB_SCAN_FOLDERS) {
+        job->omitted=vp_folders_scan(&job->folders,&job->catalog,&job->folder_partial);
+        succeeded=true;
     } else if (kind == VP_JOB_CHECK_STEAMGRID || kind == VP_JOB_CHECK_IMAGES) {
         VpRommProbeBackend backend={vp_vita_probe_service,&config};
         if (kind == VP_JOB_CHECK_IMAGES)
@@ -1144,6 +1165,7 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
     background_job.image_check_silent=false;
     background_job.integration_revision=integration_revision;
     background_job.omitted=0;
+    if (kind==VP_JOB_SCAN_FOLDERS) background_job.folders=folders;
     background_job.covers_missing=0;
     memset(&background_job.sync, 0, sizeof(background_job.sync));
     if (kind == VP_JOB_SYNC_PROVIDERS || kind == VP_JOB_PAIR_AND_SYNC || kind == VP_JOB_SYNC_STEAMGRID) {
@@ -1198,6 +1220,7 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
     }
     if (result==0) {
         if (kind==VP_JOB_SCAN_LOCAL) local_scan_pending=false;
+        if (kind==VP_JOB_SCAN_FOLDERS) folder_scan_pending=false;
         if (kind==VP_JOB_CHECK_STEAMGRID || kind==VP_JOB_SYNC_STEAMGRID) steamgrid_state=VP_CONNECTION_CHECKING;
         if (kind==VP_JOB_CHECK_IMAGES) image_service_state=VP_CONNECTION_CHECKING;
     }
@@ -1553,6 +1576,22 @@ static void background_job_poll(VpApp *app) {
 
     if (kind==VP_JOB_SAVESTATES) {
         state_job_publish(succeeded,romm_revision);
+        (void)start_next_download();
+        return;
+    }
+    if (kind==VP_JOB_SCAN_FOLDERS) {
+        /* A later folder edit queues a new snapshot; never publish the stale one. */
+        if (!folder_scan_pending && succeeded) {
+            size_t omitted=background_job.omitted+vp_folders_publish(&app->catalog,&background_job.catalog);
+            (void)load_library_preferences(app);
+            app->library_level=VP_LEVEL_PLATFORMS;
+            app->active_platform[0]=0;
+            app->selected_item=0;
+            catalog_view_cache_dirty=cover_cache_dirty=true;
+            if (omitted) show_notification(app,"Límite de biblioteca: %u juegos omitidos",(unsigned)omitted);
+            else if (background_job.folder_partial) show_notification(app,"%s",vp_tr("No se pudieron leer todas las carpetas"));
+            else show_notification(app,"%s: %u",vp_tr("ROM locales"),(unsigned)background_job.catalog.count);
+        }
         (void)start_next_download();
         return;
     }
@@ -2212,6 +2251,10 @@ typedef struct {
 static VpCoverSlot cover_slots[VP_COVER_SLOTS];
 static size_t cover_indexes[VP_COVER_SLOTS];
 
+static size_t picker_first(void) {
+    return library_modal_row/VP_PICKER_ROWS*VP_PICKER_ROWS;
+}
+
 static void refresh_catalog_view_cache(VpApp *app) {
     if (app == NULL) return;
     if (app->library_level == VP_LEVEL_PLATFORMS) {
@@ -2220,6 +2263,8 @@ static void refresh_catalog_view_cache(VpApp *app) {
                                                                  &app->library_filters,
                                                                  platform_groups,
                                                                  VP_MAX_LIBRARY_GROUPS);
+            missing_count=vp_missing_systems(&app->catalog,missing_systems);
+            if (library_modal==VP_LIBRARY_MODAL_ADD && library_modal_row>=missing_count) library_modal_row=0;
             if (app->selected_platform >= platform_group_count)
                 app->selected_platform = platform_group_count ? platform_group_count - 1 : 0;
             cached_library_level = VP_LEVEL_PLATFORMS;
@@ -2670,6 +2715,10 @@ static void activate_selected(VpApp *app) {
         installation_armed_at = 0;
         return;
     }
+    if (item->source==VP_SOURCE_FOLDER && !file_exists(item->launch_target)) {
+        show_notification(app,"%s",vp_tr("ROM no disponible. Vuelve a explorar la carpeta."));
+        return;
+    }
     if (vp_platform_is_psp(item->platform) && item->installed &&
         item->launch_target[0] != '\0') {
         bool adrenaline_installed = false;
@@ -2910,6 +2959,18 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
     frame->information_item = information_item;
     frame->information_anchor = information_anchor;
     frame->library_modal_rows = library_modal_rows();
+    frame->can_add_platform=missing_count>0;
+    frame->folder_path=folder_system>=0 ? folders.paths[folder_system] : NULL;
+    if (library_modal==VP_LIBRARY_MODAL_ADD || library_modal==VP_LIBRARY_MODAL_FOLDER) {
+        frame->picker_first=picker_first();
+        frame->folder_path=library_modal==VP_LIBRARY_MODAL_FOLDER ? browser.path : NULL;
+        for (size_t i=0;i<VP_PICKER_ROWS;i++) {
+            size_t row=frame->picker_first+i;
+            if (row>=(size_t)frame->library_modal_rows) break;
+            frame->picker_names[i]=library_modal==VP_LIBRARY_MODAL_ADD ?
+                vp_folder_systems[missing_systems[row]].display : browser.names[row];
+        }
+    }
     frame->library_modal_progress = library_modal_progress();
     if (library_modal==VP_LIBRARY_MODAL_SAVESTATES) frame->states=&state_screen;
     frame->settings_section = settings_section; frame->settings_field = settings_field;
@@ -3064,6 +3125,7 @@ static size_t arcade_core_index(const VpItem *item) {
 }
 
 static void open_library_modal(VpLibraryModal modal) {
+    if (modal==VP_LIBRARY_MODAL_PLATFORM) folder_system=vp_folder_system(library_platform_slug());
     library_modal = modal;
     library_modal_row = modal == VP_LIBRARY_MODAL_CORES && app.selected_item < app.catalog.count
                             ? arcade_core_index(&app.catalog.items[app.selected_item]) : 0;
@@ -3075,6 +3137,30 @@ static float library_modal_progress(void) {
     if (library_modal == VP_LIBRARY_MODAL_NONE || library_modal_opened_at == 0) return 1.f;
     elapsed = sceKernelGetProcessTimeWide() - library_modal_opened_at;
     return vp_ui_ease(fminf(1.f, (float)elapsed / 220000.f));
+}
+
+static void browse_folder(int system) {
+    folder_system=system;
+    const char *path=folders.paths[system];
+    if (vp_platform_is_psp(vp_folder_systems[system].slug)) path=VP_PSP_FOLDER;
+    if (!vp_browser_open(&browser,path)) vp_browser_open(&browser,"");
+    open_library_modal(VP_LIBRARY_MODAL_FOLDER);
+    vp_ui_audio_play(VP_UI_SOUND_ENTER);
+}
+
+static void save_folder(const char *path) {
+    if (*path && vp_platform_is_psp(vp_folder_systems[folder_system].slug) && strcmp(path,VP_PSP_FOLDER)) {
+        show_notification(&app,"%s",vp_tr("PSP: solo ux0:pspemu/ISO sin subcarpetas"));
+        return;
+    }
+    if (!vp_folder_set(&folders,folder_system,path)) {
+        show_notification(&app,"%s",vp_tr("No se pudo guardar la ruta"));
+        return;
+    }
+    app.catalog.configured[folder_system]=*path!=0;
+    catalog_view_cache_dirty=folder_scan_pending=true;
+    close_library_modal();
+    vp_ui_audio_play(VP_UI_SOUND_ENTER);
 }
 
 static void persist_library_preferences(void) {
@@ -3126,7 +3212,28 @@ static void handle_library_modal_input(unsigned int pressed) {
         return;
     }
     int rows = library_modal_rows();
-    if (rows <= 0) return;
+    if (library_modal==VP_LIBRARY_MODAL_FOLDER) {
+        if ((pressed&SCE_CTRL_TRIANGLE) && *browser.path) {
+            save_folder(browser.path);
+            return;
+        }
+        bool parent=(pressed&SCE_CTRL_CIRCLE) && *browser.path;
+        if (parent || ((pressed&SCE_CTRL_CROSS) && rows)) {
+            if (vp_browser_step(&browser,parent ? -1 : (int)library_modal_row)) {
+                library_modal_row=0;
+                vp_ui_audio_play(parent ? VP_UI_SOUND_BACK : VP_UI_SOUND_ENTER);
+                if (browser.partial) show_notification(&app,"%s",vp_tr("No se pudieron leer todas las carpetas"));
+            } else if (parent) {
+                vp_browser_open(&browser,"");
+                library_modal_row=0;
+            } else show_notification(&app,"%s",vp_tr("No se pudo abrir la carpeta"));
+            return;
+        }
+    }
+    if (rows<=0) {
+        if (pressed&SCE_CTRL_CIRCLE) close_library_modal();
+        return;
+    }
     if (pressed & SCE_CTRL_UP) {
         library_modal_row = (library_modal_row + (size_t)rows - 1) % (size_t)rows;
         vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
@@ -3154,6 +3261,15 @@ static void handle_library_modal_input(unsigned int pressed) {
         return;
     }
     if (!(pressed & SCE_CTRL_CROSS)) return;
+    if (library_modal==VP_LIBRARY_MODAL_ADD) {
+        browse_folder(missing_systems[library_modal_row]);
+        return;
+    }
+    if (library_modal==VP_LIBRARY_MODAL_REMOVE) {
+        if (library_modal_row==1) save_folder("");
+        else close_library_modal();
+        return;
+    }
     if (library_modal == VP_LIBRARY_MODAL_ACTIONS) {
         refresh_catalog_view_cache(&app);
         VpItem *item = app.selected_item < app.catalog.count ?
@@ -3214,6 +3330,15 @@ static void handle_library_modal_input(unsigned int pressed) {
         return;
     } else if (library_modal == VP_LIBRARY_MODAL_PLATFORM) {
         const char *platform = library_platform_slug();
+        if (folder_system>=0 && library_modal_row==1) {
+            browse_folder(folder_system);
+            return;
+        }
+        if (rows==5 && library_modal_row==2) folder_scan_pending=true;
+        if (rows==5 && library_modal_row==3) {
+            open_library_modal(VP_LIBRARY_MODAL_REMOVE);
+            return;
+        }
         if (platform != NULL && library_modal_row == 0) {
             if (vp_library_platform_hidden(&app.library_filters, platform))
                 vp_library_platform_clear_hidden(&app.library_filters, platform);
@@ -3300,6 +3425,24 @@ static unsigned int touch_navigation_pressed(int x, int y) {
         float progress = library_modal_progress();
         VpUiRect panel = vp_ui_library_panel(progress);
         int hint_y = panel.y + panel.h - 38;
+        if (library_modal==VP_LIBRARY_MODAL_FOLDER || library_modal==VP_LIBRARY_MODAL_ADD) {
+            if (y>=hint_y-20 && y<hint_y+20 && x>=panel.x && x<panel.x+panel.w) {
+                if (x<panel.x+112) return SCE_CTRL_CROSS;
+                return x<panel.x+315 ? SCE_CTRL_TRIANGLE : SCE_CTRL_CIRCLE;
+            }
+            if (x>=panel.x && x<panel.x+panel.w && y>=panel.y+55 && y<panel.y+93) {
+                if (x<panel.x+60 && picker_first()) library_modal_row=picker_first()-VP_PICKER_ROWS;
+                if (x>=panel.x+panel.w-60 && picker_first()+VP_PICKER_ROWS<(size_t)library_modal_rows())
+                    library_modal_row=picker_first()+VP_PICKER_ROWS;
+                return 0;
+            }
+            slot=vp_ui_touch_library_panel_row(progress,x,y,library_modal,VP_PICKER_ROWS);
+            if (slot>=0 && picker_first()+(size_t)slot<(size_t)library_modal_rows()) {
+                library_modal_row=picker_first()+(size_t)slot;
+                return SCE_CTRL_CROSS;
+            }
+            return 0;
+        }
         slot = vp_ui_touch_library_panel_row(progress, x, y, library_modal,
                                              library_modal_rows());
         if (slot >= 0) {
@@ -3326,6 +3469,7 @@ static unsigned int touch_navigation_pressed(int x, int y) {
         refresh_catalog_view_cache(&app);
         if (app.library_level == VP_LEVEL_PLATFORMS) {
             size_t target;
+            if (missing_count && y>=492 && y<534 && x>=115 && x<341) return SCE_CTRL_START;
             if (y>=492 && y<534 && x>=345 && x<475) return SCE_CTRL_CROSS;
             if (y>=492 && y<534 && x>=475 && x<557) return SCE_CTRL_TRIANGLE;
             if (y>=492 && y<534 && x>=557 && x<681) return SCE_CTRL_SQUARE;
@@ -3644,6 +3788,11 @@ int main(void) {
         VP_CONNECTION_NOT_CHECKED:VP_CONNECTION_UNCONFIGURED;
     request_romm_check();
     (void)load_catalog_cache(&app, &romm_config);
+    vp_folders_load(&folders);
+    for (int i=0;i<VP_FOLDER_SYSTEMS;i++) if (*folders.paths[i]) {
+        app.catalog.configured[i]=true;
+        folder_scan_pending=true;
+    }
     (void)load_library_preferences(&app);
     refresh_downloaded_items(&app);
     vita2d_init();
@@ -3682,6 +3831,8 @@ int main(void) {
             } else if (!pending_user_job.active && library_modal!=VP_LIBRARY_MODAL_SAVESTATES) {
                 if (local_scan_pending)
                     (void)background_job_start(VP_JOB_SCAN_LOCAL,NULL,NULL,NULL);
+                if (folder_scan_pending)
+                    (void)background_job_start(VP_JOB_SCAN_FOLDERS,NULL,NULL,NULL);
                 if (romm_check_pending)
                     (void)background_job_start(VP_JOB_VALIDATE_ROMM, NULL, NULL, NULL);
                 if (image_check_pending &&
@@ -3722,10 +3873,6 @@ int main(void) {
             touch_gesture.cancelled=true;
         }
         if (touch_gesture.dragging || touch_gesture.settling) information_open=false;
-        if ((pressed & SCE_CTRL_START) && !(library_modal==VP_LIBRARY_MODAL_SAVESTATES && state_screen.busy)) {
-            (void)pause_active_download(&app, true);
-            break;
-        }
         if (app.installation_armed &&
             sceKernelGetProcessTimeWide() - installation_armed_at >= 4000000ULL) {
             app.installation_armed = false;
@@ -3788,6 +3935,11 @@ int main(void) {
                 }
                 if (app.library_level != VP_LEVEL_ROMS)
                     pressed &= ~SCE_CTRL_TRIANGLE;
+                if ((pressed&SCE_CTRL_START) && app.library_level==VP_LEVEL_PLATFORMS && missing_count) {
+                    open_library_modal(VP_LIBRARY_MODAL_ADD);
+                    vp_ui_audio_play(VP_UI_SOUND_ENTER);
+                    pressed=0;
+                }
                 if (pressed & SCE_CTRL_TRIANGLE) {
                     VpView previous = app.active_view;
                     vp_app_cycle_view(&app);

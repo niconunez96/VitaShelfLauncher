@@ -40,6 +40,7 @@ if(DEFINED ENV{VITASDK})
     src/core/i18n.c
     src/vita/main.c
     src/vita/local_library.c
+    src/vita/rom_folders.c
     src/vita/catalog_cache.c
     src/vita/ui_audio.c
     src/vita/ui_text.c

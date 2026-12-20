@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = r'''
 #include "savestate_sync.h"
 #include "ui_presentation.h"
+#include "rom_folders.h"
 #include "integrations.h"
 #include "vita_titles.h"
 #include "i18n.h"
@@ -41,6 +42,11 @@ static char retroarch_root[VP_STATE_PATH],dsvita_root[VP_STATE_PATH],azahar_root
 static char steamgrid_api_key[VP_TEXT],romm_pair_code[VP_TEXT];
 static VpConnectionState steamgrid_state,image_service_state;
 static bool romm_check_pending,local_scan_pending,state_textures_dirty;
+static bool folder_scan_pending;
+static int folder_system=-1;
+static size_t missing_count;
+static VpBrowser browser;
+static VpFolders folders;
 static bool catalog_view_cache_dirty,cover_cache_dirty;
 static char catalog_server[VP_URL],catalog_synced_at[VP_TEXT];
 static size_t catalog_omitted;
@@ -308,6 +314,7 @@ class SavestateRetryTest(unittest.TestCase):
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-pthread",
                 "-Iinclude", "-Isrc/vita", "-x", "c", "-", "src/core/vitashelflauncher.c",
                 "src/core/savestates.c", "src/core/vita_titles.c", "src/vita/savestate_session.c",
+                "src/vita/rom_folders.c",
                 "src/core/i18n.c", "src/vita/ui_presentation.c", "-lm", "-o", str(binary)],
                 input=PREFIX + types + retry + STUBS + functions + CASES,
                 text=True, cwd=ROOT, check=True)

@@ -313,6 +313,51 @@ static void vp_default_item(VpItem *item) {
     item->kind = VP_KIND_GAME;
 }
 
+const VpFolderSystem vp_folder_systems[VP_FOLDER_SYSTEMS] = {
+    {"arcade", "Arcade", {".zip"}},
+    {"n3ds", "Nintendo 3DS", {".3ds", ".cci", ".cxi"}},
+    {"nds", "Nintendo DS", {".nds"}},
+    {"gba", "Nintendo Game Boy Advance", {".gba", ".zip"}},
+    {"dreamcast", "Sega Dreamcast", {".chd", ".gdi", ".cdi", ".cue"}},
+    {"genesis", "Sega Genesis", {".md", ".gen", ".bin", ".zip"}},
+    {"psp", "Sony PlayStation Portable", {".iso", ".cso"}},
+    {"snes", "Super Nintendo", {".sfc", ".smc", ".zip"}}
+};
+
+int vp_folder_system(const char *slug) {
+    if (!slug) return -1;
+    if (vp_platform_is_nds(slug)) slug="nds";
+    else if (vp_platform_is_psp(slug)) slug="psp";
+    else if (!vp_compare_ci(slug,"dc")) slug="dreamcast";
+    else if (!vp_compare_ci(slug,"megadrive") || !vp_compare_ci(slug,"mega-drive")) slug="genesis";
+    else if (!vp_compare_ci(slug,"3ds") || !vp_compare_ci(slug,"nintendo-3ds") ||
+             !vp_compare_ci(slug,"nintendo 3ds")) slug="n3ds";
+    for (int i=0;i<VP_FOLDER_SYSTEMS;i++)
+        if (!vp_compare_ci(slug,vp_folder_systems[i].slug)) return i;
+    return -1;
+}
+
+bool vp_folder_accepts(int system, const char *name) {
+    const char *dot=name ? strrchr(name,'.') : NULL;
+    if (!dot || dot==name || system<0 || system>=VP_FOLDER_SYSTEMS) return false;
+    const VpFolderSystem *s=&vp_folder_systems[system];
+    for (int i=0;s->extensions[i];i++)
+        if (!vp_compare_ci(dot,s->extensions[i])) return true;
+    return false;
+}
+
+size_t vp_missing_systems(const VpCatalog *catalog, int *systems) {
+    bool present[VP_FOLDER_SYSTEMS];
+    size_t count=0;
+    memcpy(present,catalog->configured,sizeof(present));
+    for (size_t i=0;i<catalog->count;i++) {
+        int system=vp_folder_system(catalog->items[i].platform);
+        if (system>=0) present[system]=true;
+    }
+    for (int i=0;i<VP_FOLDER_SYSTEMS;i++) if (!present[i]) systems[count++]=i;
+    return count;
+}
+
 void vp_catalog_init(VpCatalog *catalog) {
     if (catalog != NULL) memset(catalog, 0, sizeof(*catalog));
 }
@@ -612,6 +657,23 @@ size_t vp_catalog_library_platforms(const VpCatalog *catalog, const VpLibraryFil
             groups[insertion] = temp;
             insertion--;
         }
+        found++;
+    }
+    /* An empty or temporarily unmounted folder still needs a platform menu. */
+    for (int i=0;i<VP_FOLDER_SYSTEMS && found<capacity;i++) {
+        const VpFolderSystem *s=&vp_folder_systems[i];
+        size_t pos=1;
+        if (!catalog->configured[i] || (filters && !filters->show_hidden &&
+            vp_library_platform_hidden(filters,s->slug))) continue;
+        while (pos<found && vp_folder_system(groups[pos].platform)!=i) pos++;
+        if (pos<found) continue;
+        while (pos>1 && vp_compare_ci(groups[pos-1].display,s->display)>0) {
+            groups[pos]=groups[pos-1];
+            pos--;
+        }
+        vp_copy(groups[pos].platform,sizeof(groups[pos].platform),s->slug);
+        vp_copy(groups[pos].display,sizeof(groups[pos].display),s->display);
+        groups[pos].count=0;
         found++;
     }
     return found;
@@ -1212,6 +1274,7 @@ bool vp_build_launch_uri(const VpLaunchProfile *profile, const char *rom_path,
 const char *vp_source_name(VpSource source) {
     switch (source) {
         case VP_SOURCE_LOCAL: return "local";
+        case VP_SOURCE_FOLDER: return "folder";
         case VP_SOURCE_ROMM: return "romm";
         case VP_SOURCE_HOMEBREW: return "homebrew";
         case VP_SOURCE_OFFICIAL_SHORTCUT: return "official-shortcut";
