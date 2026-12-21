@@ -331,6 +331,11 @@ static void header(const VpUiFrame *f) {
     }
 }
 
+static void favorite_star(float x,float y,float size) {
+    const VpUiPlatform *favorites=vp_ui_platform(VP_FAVORITES_PLATFORM);
+    fit(asset(favorites->asset),x,y,size,size,rgb(favorites->rgb));
+}
+
 static void heading(const VpUiFrame *f) {
     char subtitle[96]; const char *title=vp_tr("Biblioteca"),*logo=heading_asset(f);
     if (f->app->active_screen!=VP_SCREEN_LIBRARY) return;
@@ -340,7 +345,7 @@ static void heading(const VpUiFrame *f) {
         (void)snprintf(subtitle,sizeof(subtitle),vp_tr("%u juegos"),(unsigned)f->visible_count);
     } else (void)snprintf(subtitle,sizeof(subtitle),vp_tr("%u consolas   •   %u juegos"),(unsigned)f->group_count,(unsigned)f->app->catalog.count);
     if (logo && !strcmp(logo,"ui_star"))
-        fit(asset(logo),74,94,28,28,C(185,204,234,210));
+        favorite_star(74,94,28);
     else if (logo && !strcmp(logo,"ui_psx")) icon(logo,61,81,54);
     else if (logo) fit(asset(logo),24,76,128,64,0xffffffffu);
     text(f,VP_TYPE_PAGE_TITLE,172,115,620,wall_primary,title);
@@ -358,8 +363,7 @@ static void platform_card(const VpUiFrame *f,size_t i) {
     console_card(r,i==f->app->selected_platform,console_motion.lift[i]);
     if (!strcmp(platform->asset,"ui_star")) {
         float size=40*scale;
-        fit(asset(platform->asset),r.x+(r.w-size)/2,r.y+(r.h-size)/2-6*scale,
-            size,size,C(185,204,234,210));
+        favorite_star(r.x+(r.w-size)/2,r.y+(r.h-size)/2-6*scale,size);
     } else fit(asset(platform->asset),r.x+10*scale,r.y+22*scale,r.w-20*scale,116*scale,0xffffffffu);
     round_rect(r.x+(r.w-42*scale)/2,r.y+r.h-16*scale,42*scale,4*scale,2*scale,rgb(platform->rgb));
 }
@@ -465,6 +469,19 @@ static void tag(const VpUiFrame *f,int x,int y,int width,const char *value) {
     text(f,VP_TYPE_GRID_TITLE,x+7,y+16,width-14,C(250,252,255,255),value);
 }
 
+enum { HERO_STAR_SPACE=30 };
+
+static void game_title(const VpUiFrame *f,const VpItem *item,VpTypeRole role,int x,int y,int width,unsigned int color) {
+    if (item->favorite) {
+        bool grid=role==VP_TYPE_GRID_TITLE;
+        int space=grid?22:HERO_STAR_SPACE;
+        favorite_star(x,y-(grid?14:20),grid?18:24);
+        x+=space;
+        width-=space;
+    }
+    text(f,role,x,y,width,color,item->title);
+}
+
 static void roms(const VpUiFrame *f) {
     size_t pos=f->selected_position,i,start;
     const VpItem *selected=&f->app->catalog.items[f->visible[pos]];
@@ -479,17 +496,11 @@ static void roms(const VpUiFrame *f) {
             bool active=i==pos; VpUiRect r=vp_ui_scrolled_grid_tile(i,scroll);
             cover(f->covers[i-start],item,r,0xffffffffu);
             if (active) {
-                const char *platform=vp_ui_platform_label(item->platform);
-                int tag_width=vp_ui_text_width(f->font,VP_TYPE_GRID_TITLE,false,platform)+14;
-                if (tag_width>68) tag_width=68;
                 round_rect(r.x,r.y+r.h-29,r.w,29,8,C(13,32,79,225));
-                if (r.y+r.h-10>=148 && r.y+r.h-10<=480) {
-                    text(f,VP_TYPE_GRID_TITLE,r.x+9,r.y+r.h-10,r.w-tag_width-19,C(250,252,255,255),item->title);
-                    tag(f,r.x+r.w-tag_width-4,r.y+r.h-25,tag_width,platform);
-                }
+                if (r.y+r.h-10>=148 && r.y+r.h-10<=480)
+                    game_title(f,item,VP_TYPE_GRID_TITLE,r.x+9,r.y+r.h-10,r.w-18,C(250,252,255,255));
                 focus(r);
-            }
-            if (item->favorite) icon("ui_star",r.x+r.w-26,r.y+56,20);
+            } else if (item->favorite) favorite_star(r.x+r.w-26,r.y+56,20);
             icon(item->installed?"ui_check":"ui_download",r.x+5,r.y+5,19);
             information_icon(r,f->visible[i]);
         }
@@ -515,7 +526,7 @@ static void roms(const VpUiFrame *f) {
             round_rect(36,174+(int)lroundf(((float)pos-scroll)*54.f),5,44,2,C(28,94,203,210));
         cover(f->selected_cover,selected,hero,0xffffffffu); focus(hero);
         information_icon(hero,f->visible[pos]);
-        text(f,VP_TYPE_HERO_TITLE,620,203,300,wall_primary,selected->title);
+        game_title(f,selected,VP_TYPE_HERO_TITLE,620,203,300,wall_primary);
         tag(f,620,218,86,vp_ui_platform_label(selected->platform));
         paragraph(f,VP_TYPE_DESCRIPTION,620,269,292,8,wall_muted,
             selected->description[0]?selected->description:"Sin descripción disponible.");
@@ -525,9 +536,10 @@ static void roms(const VpUiFrame *f) {
             int title_width=vp_ui_text_width(f->font,VP_TYPE_HERO_TITLE,false,selected->title);
             const char *platform=vp_ui_platform_label(selected->platform);
             int tag_width=vp_ui_text_width(f->font,VP_TYPE_GRID_TITLE,false,platform)+14,x;
+            if (selected->favorite) title_width+=HERO_STAR_SPACE;
             if (title_width>560) title_width=560;
             x=(960-title_width-tag_width-12)/2;
-            text(f,VP_TYPE_HERO_TITLE,x,438,title_width,wall_primary,selected->title);
+            game_title(f,selected,VP_TYPE_HERO_TITLE,x,438,title_width,wall_primary);
             tag(f,x+title_width+12,419,tag_width,platform);
             for (i=0;i<f->visible_count && i<7;i++)
                 vita2d_draw_fill_circle(480+((int)i-(int)(f->visible_count<7?f->visible_count:7)/2)*15,462,3.5f,
