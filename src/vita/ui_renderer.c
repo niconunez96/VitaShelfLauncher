@@ -802,12 +802,12 @@ static void dpad(int x,int y) {
     vita2d_draw_line(x+8,y-2,x+10,y,arrow); vita2d_draw_line(x+10,y,x+8,y+2,arrow);
 }
 
-static void select_button(const VpUiFrame *f,int x,int y) {
+static void system_button(const VpUiFrame *f,int x,int y,const char *label) {
     vita2d_font *font=f->font->weights[1];
-    int width=vita2d_font_text_width(font,10,"SELECT");
+    int width=vita2d_font_text_width(font,10,label);
     round_rect(x-27,y-11,54,22,10,C(88,102,126,255));
     round_rect(x-26,y-10,52,20,9,C(27,35,49,255));
-    vita2d_font_draw_text(font,x-width/2,y+4,C(210,221,240,255),10,"SELECT");
+    vita2d_font_draw_text(font,x-width/2,y+4,C(210,221,240,255),10,label);
 }
 
 static void state_picture(const VpUiFrame *f,vita2d_texture *image,VpUiRect r) {
@@ -1086,6 +1086,8 @@ static void footer(const VpUiFrame *f) {
     bool downloads=f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_DOWNLOADS;
     bool connection=f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_integration_open && f->settings_integration==VP_INTEGRATION_ROMM && f->settings_section==VP_SETTINGS_INTEGRATIONS;
     const char *action=roms?vp_tr("Descargar"):vp_tr("Abrir");
+    bool add_platform=platforms && f->can_add_platform;
+    int divider=add_platform?267:341;
     VpUiRect r={24,492,912,42};
     round_rect(r.x-1,r.y-1,r.w+2,r.h+2,22,C(233,244,255,150));
     round_rect(r.x,r.y,r.w,r.h,21,C(194,215,255,120));
@@ -1093,12 +1095,8 @@ static void footer(const VpUiFrame *f) {
     round_rect(80,504,28,19,5,C(225,235,255,210));
     text(f,VP_TYPE_FOOTER,50,519,18,C(26,47,91,255),"L");
     text(f,VP_TYPE_FOOTER,87,519,18,C(26,47,91,255),"R");
-    if (platforms && f->can_add_platform) {
-        round_rect(117,502,57,22,5,C(225,235,255,210));
-        text(f,VP_TYPE_FOOTER,121,518,51,C(20,40,83,255),"START");
-        text(f,VP_TYPE_FOOTER,180,518,159,C(20,40,83,255),"Añadir plataforma");
-    } else text(f,VP_TYPE_FOOTER,121,518,210,C(20,40,83,255),"Cambiar sección");
-    vita2d_draw_line(341,502,341,524,C(116,146,206,120));
+    text(f,VP_TYPE_FOOTER,121,518,divider-131,C(20,40,83,255),"Cambiar sección");
+    vita2d_draw_line(divider,502,divider,524,C(116,146,206,120));
     if (roms) {
         const VpItem *item=&f->app->catalog.items[f->visible[f->selected_position]];
         if (item->installed) action=vp_tr("Jugar");
@@ -1110,19 +1108,25 @@ static void footer(const VpUiFrame *f) {
                f->settings_field==VP_UI_APPEARANCE_TEXT_COLOR_SLOT?vp_tr("Cambiar color"):vp_tr("Aplicar fondo");
     if (f->app->active_screen==VP_SCREEN_SETTINGS && !f->settings_detail) action=vp_tr("Seleccionar");
     if (roms || platforms) {
-        button(0,360,513); text(f,VP_TYPE_FOOTER,377,518,100,C(12,32,76,255),action);
+        int open_x=divider+19;
+        int options_x=add_platform?370:575;
+        button(0,open_x,513); text(f,VP_TYPE_FOOTER,open_x+17,518,add_platform?52:100,C(12,32,76,255),action);
         if (roms) {
             button(3,490,513); text(f,VP_TYPE_FOOTER,507,518,62,C(12,32,76,255),"Vista");
         }
-        button(2,575,513); text(f,VP_TYPE_FOOTER,592,518,104,C(12,32,76,255),"Opciones");
-        select_button(f,714,513);
+        button(2,options_x,513); text(f,VP_TYPE_FOOTER,options_x+17,518,add_platform?84:104,C(12,32,76,255),"Opciones");
+        if (add_platform) {
+            system_button(f,504,513,"START");
+            text(f,VP_TYPE_FOOTER,539,518,140,C(12,32,76,255),"Añadir plataforma");
+        }
+        system_button(f,714,513,"SELECT");
         text(f,VP_TYPE_FOOTER,749,518,62,C(12,32,76,255),"Filtros");
         button(1,828,513); text(f,VP_TYPE_FOOTER,845,518,64,C(12,32,76,255),"Volver");
     } else {
         button(0,366,513); text(f,VP_TYPE_FOOTER,383,518,210,C(12,32,76,255),action);
         button(1,613,513); text(f,VP_TYPE_FOOTER,630,518,64,C(12,32,76,255),"Volver");
         if (f->app->active_screen==VP_SCREEN_LIBRARY) {
-            select_button(f,775,513);
+            system_button(f,775,513,"SELECT");
             text(f,VP_TYPE_FOOTER,810,518,62,C(12,32,76,255),"Filtros");
         }
         if (downloads) {
