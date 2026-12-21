@@ -65,7 +65,9 @@ int main(void) {
     put32(data+12,0xffffffffU);
     assert(!vp_vita_title_from_sfo(&item,data,size));
     size=sfo(data,"VSHELF001"); assert(!vp_vita_title_from_sfo(&item,data,size));
+    assert(vp_launcher_sfo(data,size));
     size=sfo(data,"NPXS10000"); assert(!vp_vita_title_from_sfo(&item,data,size));
+    assert(!vp_launcher_sfo(data,size));
     size=sfo(data,"PCSE00120"); assert(vp_vita_title_from_sfo(&item,data,size));
     assert(!chdir(root));
     assert(!mkdir("apps",0700)); assert(!mkdir("meta",0700));
