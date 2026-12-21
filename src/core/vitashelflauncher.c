@@ -1241,7 +1241,8 @@ bool vp_rom_launch_key(const VpItem *item, char *destination, size_t capacity) {
     const char *source;
     size_t used = 4;
     if (item == NULL || destination == NULL || capacity < 6) return false;
-    source = item->remote_id[0] != '\0' ? item->remote_id : item->id;
+    /* Folder remote IDs identify artwork, not per-ROM emulator overrides. */
+    source = item->source!=VP_SOURCE_FOLDER && item->remote_id[0] ? item->remote_id : item->id;
     if (source[0] == '\0') return false;
     memcpy(destination, "rom.", used);
     for (; *source != '\0'; source++) {

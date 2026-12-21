@@ -1,6 +1,6 @@
 # Configure SteamGridDB
 
-SteamGridDB finds cover artwork for installed Vita games. It is optional; without it, unmatched games keep their installed application icons.
+SteamGridDB finds covers for installed Vita games and ROMs in your configured local folders, such as `gba=ux0:roms/gba`. Sync uses the games already in your library. It skips RomM entries, including RomM downloads recognized in a shared folder.
 
 ## Sync covers
 
@@ -9,7 +9,7 @@ SteamGridDB finds cover artwork for installed Vita games. It is optional; withou
 3. Open **Settings → Integrations → SteamGridDB** and enter the key.
 4. Select **Test connection**, then **Sync covers**.
 
-**Expected result:** unambiguous matches gain cached cover artwork. Missing or ambiguous matches keep their existing icons. Successful local-title matches are remembered by title ID.
+**Expected result:** unambiguous matches gain cached covers. Matches are remembered by Vita title ID or local ROM path. Missing or ambiguous matches keep their fallback artwork.
 
 ## What the setting does
 

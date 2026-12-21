@@ -961,7 +961,7 @@ static bool sync_artwork_batches(VpBackgroundJob *job, const VpRommConfig *confi
         if (artwork_cancelled(job)) { succeeded=false; break; }
         if (steamgrid) {
             char path[VP_PATH]; VpArtworkResult result;
-            if (item->source!=VP_SOURCE_LOCAL || strcmp(item->platform,"psvita")) continue;
+            if (!vp_steamgrid_eligible(item)) continue;
             cover_path_for(item->id,path,sizeof(path));
             if (item->cover_url[0] && cached_cover_valid(path)) {
                 pthread_mutex_lock(&job->mutex); job->covers_completed++; pthread_mutex_unlock(&job->mutex);
@@ -1070,6 +1070,8 @@ static void *background_job_run(void *context) {
             (void)vp_local_artwork_load(&job->catalog.items[i],VP_ARTWORK_CACHE);
     } else if (kind == VP_JOB_SCAN_FOLDERS) {
         job->omitted=vp_folders_scan(&job->folders,&job->catalog,&job->folder_partial);
+        for (size_t i=0;i<job->catalog.count;i++)
+            (void)vp_local_artwork_load(&job->catalog.items[i],VP_ARTWORK_CACHE);
         succeeded=true;
     } else if (kind == VP_JOB_CHECK_STEAMGRID || kind == VP_JOB_CHECK_IMAGES) {
         VpRommProbeBackend backend={vp_vita_probe_service,&config};
@@ -1180,7 +1182,7 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
     (void)snprintf(background_job.steamgrid_key,sizeof(background_job.steamgrid_key),"%s",steamgrid_api_key);
     if (kind==VP_JOB_SYNC_STEAMGRID) background_job.catalog=app.catalog;
     if (kind==VP_JOB_SYNC_STEAMGRID) for (size_t i=0;i<background_job.catalog.count;i++)
-        if (background_job.catalog.items[i].source==VP_SOURCE_LOCAL && !strcmp(background_job.catalog.items[i].platform,"psvita"))
+        if (vp_steamgrid_eligible(&background_job.catalog.items[i]))
             background_job.covers_total++;
     background_job.sync.total = background_job.covers_total;
     background_job.homebrew = homebrew_config;
@@ -1639,7 +1641,8 @@ static void background_job_poll(VpApp *app) {
                 for (size_t i=0;i<background_job.catalog.count;i++) {
                     const VpItem *updated=&background_job.catalog.items[i];
                     VpItem *current=vp_catalog_find(&app->catalog,updated->id);
-                    if (updated->source!=VP_SOURCE_LOCAL || !current || strcmp(updated->title,current->title)) continue;
+                    if (!vp_steamgrid_eligible(updated) || !current || current->source!=updated->source ||
+                        strcmp(updated->title,current->title)) continue;
                     (void)snprintf(current->cover_url,sizeof(current->cover_url),"%s",updated->cover_url);
                     (void)snprintf(current->remote_id,sizeof(current->remote_id),"%s",updated->remote_id);
                 }

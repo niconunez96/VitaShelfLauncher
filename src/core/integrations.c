@@ -197,21 +197,35 @@ static bool encode_term(const char *term, char *out, size_t capacity) {
     }
     out[i]=0; return true;
 }
+static void folder_search_title(char *title) {
+    for (char *p=title;*p;p++) if (*p=='_') *p=' ';
+    size_t n=strlen(title);
+    while (n && (title[n-1]==')' || title[n-1]==']')) {
+        char *tag=strrchr(title,title[n-1]==')'?'(':'[');
+        if (!tag || tag<=title+1 || tag[-1]!=' ') break;
+        n=(size_t)(tag-title)-1;
+        title[n]=0;
+    }
+}
+
 VpArtworkResult vp_steamgrid_cover(VpItem *item, const char *key, VpRommProbeBackend backend,
                                    VpConnectionState *state) {
     char url[VP_URL*3], term[VP_TEXT*3], wanted[VP_TEXT];
     unsigned long game=0;
     Json data; const char *p;
-    if (!item || !state || !key || !*key || item->source!=VP_SOURCE_LOCAL) return VP_ARTWORK_FAILED;
+    if (!vp_steamgrid_eligible(item) || !state || !key || !*key) return VP_ARTWORK_FAILED;
     if (item->remote_id[0] && strspn(item->remote_id,"0123456789")==strlen(item->remote_id))
         game=strtoul(item->remote_id,NULL,10);
     if (!game) {
-        if (!encode_term(item->title,term,sizeof(term))) return VP_ARTWORK_FAILED;
+        char title[VP_TEXT];
+        strcpy(title,item->title);
+        if (item->source==VP_SOURCE_FOLDER) folder_search_title(title);
+        if (!encode_term(title,term,sizeof(term))) return VP_ARTWORK_FAILED;
         (void)snprintf(url,sizeof(url),SGDB_API "/search/autocomplete/%s",term);
         *state=request(url,key,backend);
         if (*state!=VP_CONNECTION_CONNECTED) return VP_ARTWORK_FAILED;
         if (!payload(&data)) { *state=VP_CONNECTION_INVALID_RESPONSE; return VP_ARTWORK_FAILED; }
-        normalized(item->title,wanted,sizeof(wanted));
+        normalized(title,wanted,sizeof(wanted));
         p=space(data.begin+1);
         while (*p && *p!=']') {
             const char *end=skip(p,0); Json object={p,end};

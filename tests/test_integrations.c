@@ -45,6 +45,14 @@ int main(void) {
     f.status=200;
     assert(vp_steamgrid_cover(&item,"fixture-key",backend,&state)==VP_ARTWORK_FOUND);
     assert(!strcmp(item.remote_id,"123") && !strcmp(item.cover_url,"https://cdn.example/cover.jpg"));
+    VpItem folder={.source=VP_SOURCE_FOLDER,.kind=VP_KIND_ROM,.platform="gba",
+        .title="Metroid_Fusion (USA) [!]",.launch_target="ux0:roms/gba/Metroid_Fusion (USA) [!].gba"};
+    f.search="{\"success\":true,\"data\":[{\"id\":123,\"name\":\"Metroid Fusion\"}]}";
+    assert(vp_steamgrid_cover(&folder,"fixture-key",backend,&state)==VP_ARTWORK_FOUND);
+    assert(!strcmp(folder.title,"Metroid_Fusion (USA) [!]"));
+    folder.source=VP_SOURCE_ROMM;
+    int calls=f.calls;
+    assert(vp_steamgrid_cover(&folder,"fixture-key",backend,&state)==VP_ARTWORK_FAILED && f.calls==calls);
     item.remote_id[0]=0;
     f.search="{\"success\":true,\"data\":[{\"id\":123,\"name\":\"Persona 4 Golden\"},{\"id\":124,\"name\":\"Persona 4 Golden\"}]}";
     assert(vp_steamgrid_cover(&item,"fixture-key",backend,&state)==VP_ARTWORK_NOT_FOUND);

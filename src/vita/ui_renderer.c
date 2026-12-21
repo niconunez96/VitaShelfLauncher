@@ -708,7 +708,7 @@ static void settings(const VpUiFrame *f) {
         values[0]=images?(host[0]?host:vp_tr("X para configurar el host")):
             (f->steamgrid_configured?vp_tr("••••••••  ·  X para cambiar"):vp_tr("X para ingresar tu API key"));
         values[1]=images?vp_tr("Verifica /health en tu servicio"):vp_tr("Verifica la API key y la conexión");
-        values[2]=vp_tr("Prepara imágenes para los juegos de Vita instalados");
+        values[2]=vp_tr("Carátulas para juegos de Vita y ROMs de carpetas locales");
         text(f,VP_TYPE_LIST_TITLE,316,99,584,panel_primary,images?"Image Service":"SteamGridDB");
         for (i=0;i<count;i++) {
             VpUiRect r={310,112+i*72,600,62};

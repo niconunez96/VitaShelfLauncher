@@ -88,7 +88,7 @@ static const VpTranslation translations[] = {
     {"X para ingresar tu API key", "X to enter your API key"},
     {"Verifica /health en tu servicio", "Check /health on your service"},
     {"Verifica la API key y la conexión", "Check the API key and connection"},
-    {"Prepara imágenes para los juegos de Vita instalados", "Prepare artwork for installed Vita games"},
+    {"Carátulas para juegos de Vita y ROMs de carpetas locales", "Covers for Vita games and ROMs in local folders"},
     {"Servicio compartido por RomM y SteamGridDB. Las imágenes se guardan en la Vita.", "Shared by RomM and SteamGridDB. Images are stored on the Vita."},
     {"Obtén tu API key en steamgriddb.com/profile/preferences/api. Configura también Image Service.", "Get your API key at steamgriddb.com/profile/preferences/api. Also configure Image Service."},
     {"URL del servidor", "Server URL"},
