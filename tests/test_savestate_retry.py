@@ -43,6 +43,7 @@ static char steamgrid_api_key[VP_TEXT],romm_pair_code[VP_TEXT];
 static VpConnectionState steamgrid_state,image_service_state;
 static bool romm_check_pending,local_scan_pending,state_textures_dirty;
 static bool folder_scan_pending;
+static bool folder_refresh_pending;
 static int folder_system=-1;
 static size_t missing_count;
 static VpBrowser browser;

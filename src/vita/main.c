@@ -88,6 +88,7 @@ static VpConnectionState steamgrid_state, image_service_state;
 static unsigned long integration_revision;
 static bool local_scan_pending=true;
 static bool folder_scan_pending;
+static bool folder_refresh_pending;
 static VpFolders folders;
 static int missing_systems[VP_FOLDER_SYSTEMS];
 static size_t missing_count;
@@ -221,6 +222,7 @@ typedef struct {
     size_t omitted;
     VpFolders folders;
     bool folder_partial;
+    bool silent_folder_scan;
     size_t covers_missing;
     VpUiSyncStatus sync;
     VpStateTask states;
@@ -852,7 +854,7 @@ static void refresh_downloaded_items(VpApp *app) {
 static void apply_provider_catalog(VpApp *app, const VpCatalog *catalog) {
     if (app == NULL || catalog == NULL) return;
     catalog_omitted=vp_catalog_replace_providers(&app->catalog,catalog);
-    for (int i=0;i<VP_FOLDER_SYSTEMS;i++) if (*folders.paths[i]) folder_scan_pending=true;
+    for (int i=0;i<VP_FOLDER_SYSTEMS;i++) if (*folders.paths[i]) folder_refresh_pending=true;
     (void)load_library_preferences(app);
     app->library_level = VP_LEVEL_PLATFORMS;
     app->active_platform[0] = '\0';
@@ -1165,7 +1167,10 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
     background_job.image_check_silent=false;
     background_job.integration_revision=integration_revision;
     background_job.omitted=0;
-    if (kind==VP_JOB_SCAN_FOLDERS) background_job.folders=folders;
+    if (kind==VP_JOB_SCAN_FOLDERS) {
+        background_job.folders=folders;
+        background_job.silent_folder_scan=folder_refresh_pending && !folder_scan_pending;
+    }
     background_job.covers_missing=0;
     memset(&background_job.sync, 0, sizeof(background_job.sync));
     if (kind == VP_JOB_SYNC_PROVIDERS || kind == VP_JOB_PAIR_AND_SYNC || kind == VP_JOB_SYNC_STEAMGRID) {
@@ -1220,7 +1225,7 @@ static bool background_job_start(VpJobKind kind, const VpItem *item, const char 
     }
     if (result==0) {
         if (kind==VP_JOB_SCAN_LOCAL) local_scan_pending=false;
-        if (kind==VP_JOB_SCAN_FOLDERS) folder_scan_pending=false;
+        if (kind==VP_JOB_SCAN_FOLDERS) folder_scan_pending=folder_refresh_pending=false;
         if (kind==VP_JOB_CHECK_STEAMGRID || kind==VP_JOB_SYNC_STEAMGRID) steamgrid_state=VP_CONNECTION_CHECKING;
         if (kind==VP_JOB_CHECK_IMAGES) image_service_state=VP_CONNECTION_CHECKING;
     }
@@ -1590,7 +1595,8 @@ static void background_job_poll(VpApp *app) {
             catalog_view_cache_dirty=cover_cache_dirty=true;
             if (omitted) show_notification(app,"Límite de biblioteca: %u juegos omitidos",(unsigned)omitted);
             else if (background_job.folder_partial) show_notification(app,"%s",vp_tr("No se pudieron leer todas las carpetas"));
-            else show_notification(app,"%s: %u",vp_tr("ROM locales"),(unsigned)background_job.catalog.count);
+            else if (!background_job.silent_folder_scan)
+                show_notification(app,"%s: %u",vp_tr("ROM locales"),(unsigned)background_job.catalog.count);
         }
         (void)start_next_download();
         return;
@@ -1686,6 +1692,9 @@ static void background_job_poll(VpApp *app) {
         return;
     }
     if (kind == VP_JOB_SYNC_PROVIDERS || kind == VP_JOB_PAIR_AND_SYNC) {
+        unsigned romm_count=0;
+        for (size_t i=0;i<background_job.catalog.count;i++)
+            if (background_job.catalog.items[i].source==VP_SOURCE_ROMM) romm_count++;
         apply_provider_catalog(app, &background_job.catalog);
         (void)snprintf(catalog_server,sizeof(catalog_server),"%s",config.base_url);
         catalog_synced_at[0]='\0';
@@ -1695,7 +1704,7 @@ static void background_job_poll(VpApp *app) {
                 (void)snprintf(catalog_synced_at,sizeof(catalog_synced_at),"%02u/%02u/%04u %02u:%02u",
                     now.day,now.month,now.year,now.hour,now.minute);
         }
-        show_notification(app, "RomM: catálogo — completado · %u juegos", (unsigned)app->catalog.count);
+        show_notification(app, "RomM: catálogo — completado · %u juegos", romm_count);
         if (catalog_omitted) show_notification(app,"RomM: catálogo — %u juegos remotos omitidos",(unsigned)catalog_omitted);
     } else if (kind == VP_JOB_SYNC_COVERS) {
         show_notification(app, "RomM: metadata — completado · %u/%u carátulas",
@@ -3831,7 +3840,7 @@ int main(void) {
             } else if (!pending_user_job.active && library_modal!=VP_LIBRARY_MODAL_SAVESTATES) {
                 if (local_scan_pending)
                     (void)background_job_start(VP_JOB_SCAN_LOCAL,NULL,NULL,NULL);
-                if (folder_scan_pending)
+                if (folder_scan_pending || folder_refresh_pending)
                     (void)background_job_start(VP_JOB_SCAN_FOLDERS,NULL,NULL,NULL);
                 if (romm_check_pending)
                     (void)background_job_start(VP_JOB_VALIDATE_ROMM, NULL, NULL, NULL);
