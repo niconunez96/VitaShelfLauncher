@@ -37,6 +37,8 @@ if(DEFINED ENV{VITASDK})
   set(VITA_VERSION "01.00")
 
   add_executable(vitashelflauncher
+    src/core/update.c
+    src/vita/updater.c
     src/core/i18n.c
     src/vita/main.c
     src/vita/local_library.c
@@ -72,6 +74,7 @@ if(DEFINED ENV{VITASDK})
   configure_file("$ENV{VITASDK}/arm-vita-eabi/ssl/openssl.cnf"
     "${CMAKE_CURRENT_BINARY_DIR}/openssl.cnf" COPYONLY)
   vita_create_self(eboot.bin vitashelflauncher UNSAFE)
+  find_file(UPDATE_CA ca-certificates.crt PATHS /etc/ssl/certs NO_CMAKE_FIND_ROOT_PATH REQUIRED)
   add_executable(update_helper src/vita/update_helper.c)
   target_link_libraries(update_helper vitashelflauncher_core SceAppMgr_stub SceSysmodule_stub ScePromoterUtil_stub_weak)
   vita_create_self(updater.self update_helper UNSAFE)
@@ -112,6 +115,7 @@ if(DEFINED ENV{VITASDK})
      NAME ${VITA_APP_NAME}
      FILE ${CMAKE_CURRENT_SOURCE_DIR}/themes/default/theme.ini assets/default/theme.ini
              ${CMAKE_CURRENT_BINARY_DIR}/updater.self updater.self
+             ${UPDATE_CA} update-ca.pem
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/icon0.png sce_sys/icon0.png
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/template.xml sce_sys/livearea/contents/template.xml
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/startup.png sce_sys/livearea/contents/startup.png
