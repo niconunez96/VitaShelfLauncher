@@ -5,8 +5,15 @@ TEST = build/test_core
 
 .PHONY: test test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
 
-test: $(TEST) test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation test-savestates
+test: $(TEST) test-update test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation test-savestates
 	$(TEST)
+
+.PHONY: test-update
+test-update:
+	mkdir -p build
+	$(CC) $(CFLAGS) src/core/update.c tests/test_update.c -o build/test_update
+	build/test_update
+	python3 tests/test_stamp_release.py
 
 .PHONY: test-savestates
 NATIVE_SAVE = src/vita/native_save_store.c src/vita/native_save_archive.c
