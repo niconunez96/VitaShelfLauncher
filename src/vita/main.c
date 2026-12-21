@@ -3803,7 +3803,7 @@ int main(void) {
     vp_folders_load(&folders);
     for (int i=0;i<VP_FOLDER_SYSTEMS;i++) if (*folders.paths[i]) {
         app.catalog.configured[i]=true;
-        folder_scan_pending=true;
+        folder_refresh_pending=true;
     }
     (void)load_library_preferences(&app);
     refresh_downloaded_items(&app);
