@@ -368,6 +368,12 @@ VpUiRect vp_ui_library_panel(float progress) {
     return r;
 }
 
+VpUiRect vp_ui_picker_row(size_t slot, float progress) {
+    VpUiRect panel=vp_ui_library_panel(progress);
+    VpUiRect r={panel.x+20,panel.y+94+(int)slot*39,panel.w-40,36};
+    return r;
+}
+
 VpUiRect vp_ui_library_panel_row(size_t slot, float progress) {
     VpUiRect panel = vp_ui_library_panel(progress);
     VpUiRect r = {panel.x + 24, panel.y + 100 + (int)slot * 64, panel.w - 48, 52};
@@ -422,7 +428,9 @@ int vp_ui_touch_library_panel_row(float progress, int x, int y,
     int slot;
     if (rows < 0) rows = 0;
     for (slot = 0; slot < rows; ++slot) {
-        VpUiRect r = modal == VP_LIBRARY_MODAL_CORES
+        VpUiRect r = modal == VP_LIBRARY_MODAL_ADD || modal == VP_LIBRARY_MODAL_FOLDER
+                         ? vp_ui_picker_row((size_t)slot,progress)
+                         : modal == VP_LIBRARY_MODAL_CORES
                          ? vp_ui_library_panel_core_row((size_t)slot, progress)
                          : vp_ui_library_panel_row((size_t)slot, progress);
         if (inside(r, x, y)) return slot;

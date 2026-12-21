@@ -111,6 +111,16 @@ int main(void) {
     }
     strcpy(item.remote_id,"123"); strcpy(item.cover_url,"https://cdn.example/cover.png");
     assert(vp_local_artwork_save(&item,"meta"));
+    {
+        VpItem rom=item;
+        rom.source=VP_SOURCE_FOLDER;
+        strcpy(rom.id,"folder:gba:0123456789abcdef");
+        strcpy(rom.launch_target,"ux0:roms/gba/Metroid.gba");
+        assert(vp_local_artwork_save(&rom,"meta"));
+        rom.remote_id[0]=rom.cover_url[0]=0;
+        assert(vp_local_artwork_load(&rom,"meta") && !strcmp(rom.remote_id,"123"));
+        assert(vp_local_artwork_clear(&rom,"meta"));
+    }
     item.remote_id[0]=0; item.cover_url[0]=0;
     assert(vp_local_artwork_load(&item,"meta"));
     assert(!strcmp(item.remote_id,"123") && !strcmp(item.cover_url,"https://cdn.example/cover.png"));

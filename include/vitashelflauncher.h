@@ -26,7 +26,8 @@ typedef enum {
     VP_SOURCE_LOCAL,
     VP_SOURCE_ROMM,
     VP_SOURCE_HOMEBREW,
-    VP_SOURCE_OFFICIAL_SHORTCUT
+    VP_SOURCE_OFFICIAL_SHORTCUT,
+    VP_SOURCE_FOLDER
 } VpSource;
 
 typedef enum {
@@ -111,10 +112,20 @@ typedef struct {
     size_t count;
 } VpDownloadQueue;
 
+#define VP_FOLDER_SYSTEMS 8
+typedef struct {
+    const char *slug, *display, *extensions[6];
+} VpFolderSystem;
+extern const VpFolderSystem vp_folder_systems[VP_FOLDER_SYSTEMS];
+int vp_folder_system(const char *slug);
+bool vp_folder_accepts(int system, const char *name);
+
 typedef struct {
     VpItem items[VP_MAX_ITEMS];
     size_t count;
+    bool configured[VP_FOLDER_SYSTEMS];
 } VpCatalog;
+size_t vp_missing_systems(const VpCatalog *catalog, int *systems);
 
 typedef struct {
     char platform[VP_TEXT];

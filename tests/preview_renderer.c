@@ -176,7 +176,7 @@ int vita2d_font_text_width(vita2d_font *font,unsigned int size,const char *s) {
 int vita2d_font_draw_text(vita2d_font *font,int x,int y,unsigned int color,unsigned int size,const char *s) {
     int width=vita2d_font_text_width(font,size,s);
     if (!strcmp(s,"Elegir") || !strcmp(s,"Choose")) state_choose_y=y;
-    assert((size>=16 && size<=30) || (size==10 && !strcmp(s,"SELECT")));
+    assert((size>=16 && size<=30) || (size==10 && (!strcmp(s,"SELECT") || !strcmp(s,"START"))));
     if (!(x>=0 && y>=0 && x+width<=960 && y<=544)) {
         fprintf(stderr,"Text overflow x=%d y=%d width=%d: %s\n",x,y,width,s); abort();
     }
@@ -627,6 +627,7 @@ static void check_touch_scroll(VpUiFrame *frame,VpApp *app,cairo_surface_t *canv
     /* Signed preview bases must paint identically after handing back a wrapped selection. */
     for (int direction=0;direction<2;direction++) {
         app->selected_item=direction?11:0;
+        frame->selected_position=app->selected_item;
         frame->touch_scrolling=true;
         frame->carousel_base=direction?-1:12;
         frame->touch_scroll=(float)frame->carousel_base;
@@ -639,6 +640,7 @@ static void check_touch_scroll(VpUiFrame *frame,VpApp *app,cairo_surface_t *canv
             assert(image_pixel(snapshot,stride,x,y)==image_pixel(current,stride,x,y));
     }
     app->selected_item=0;
+    frame->selected_position=0;
     frame->touch_scrolling=false; frame->list_scroll=0;
     free(snapshot);
 }
@@ -687,6 +689,7 @@ int main(int argc,char **argv) {
     frame.storage_free=12ULL*1073741824; frame.storage_total=32ULL*1073741824;
     (void)snprintf(frame.date,sizeof(frame.date),"19 Nov"); (void)snprintf(frame.time,sizeof(frame.time),"18:24");
     frame.battery_percent=92;
+    frame.can_add_platform=true;
     if (argc>2) for (i=0;i<10;i++) {
         char path[1024]; (void)snprintf(path,sizeof(path),"%s/%u.png",argv[2],(unsigned)i);
         covers[i]=vita2d_load_PNG_file(path);

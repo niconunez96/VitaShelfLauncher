@@ -19,7 +19,11 @@ bool vp_catalog_cache_read(FILE *file,unsigned int version,VpCatalog *catalog) {
     size_t i,count=0,legacy_size;
     if (!file || !catalog) return false;
     memset(catalog,0,sizeof(*catalog));
-    if (version==4U) return fread(catalog,sizeof(*catalog),1,file)==1 && catalog->count<=VP_MAX_ITEMS;
+    if (version==4U) {
+        bool valid=fread(catalog,sizeof(VpCacheV4),1,file)==1 && catalog->count<=VP_MAX_ITEMS;
+        memset(catalog->configured,0,sizeof(catalog->configured));
+        return valid;
+    }
     legacy_size=version==1U ? offsetof(VpCacheV3Item,background_url) :
                 version==2U ? offsetof(VpCacheV3Item,hidden) :
                 version==3U ? sizeof(VpCacheV3Item) : 0;

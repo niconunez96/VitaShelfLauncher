@@ -22,6 +22,7 @@ class SyncProgressTests(unittest.TestCase):
         prefix = r'''
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
+#include "rom_folders.h"
 #include "integrations.h"
 #include "i18n.h"
 #include "savestate_sync.h"

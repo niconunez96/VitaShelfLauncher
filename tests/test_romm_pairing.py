@@ -38,6 +38,7 @@ class RommPairingTests(unittest.TestCase):
         prefix = r'''
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
+#include "rom_folders.h"
 #include "integrations.h"
 #include "i18n.h"
 #include "savestate_sync.h"
@@ -60,6 +61,9 @@ static VpRommConnection romm_connection={.revision=7,.state=VP_ROMM_INVALID_TOKE
 static VpDownloadQueue download_queue;
 static unsigned long integration_revision=1;
 static bool romm_check_pending,local_scan_pending;
+static bool folder_scan_pending;
+static bool folder_refresh_pending;
+static VpFolders folders;
 static VpConnectionState steamgrid_state,image_service_state;
 static char steamgrid_api_key[VP_TEXT],romm_pair_code[VP_TEXT];
 static int launches,create_error;
@@ -191,6 +195,14 @@ int main(void) {
     assert(start_pending_user_job());
     assert(!pending_user_job.active && launches==7);
     assert(background_job.active && background_job.kind==VP_JOB_SYNC_COVERS);
+    background_job.active=false;
+    folder_refresh_pending=true;
+    assert(background_job_start(VP_JOB_SCAN_FOLDERS,NULL,NULL,NULL));
+    assert(background_job.silent_folder_scan && !folder_refresh_pending);
+    background_job.active=false;
+    folder_scan_pending=true;
+    assert(background_job_start(VP_JOB_SCAN_FOLDERS,NULL,NULL,NULL));
+    assert(!background_job.silent_folder_scan);
     puts("RomM pairing: busy queue, priority, code snapshot, duplicate, stale, thread failure and honest check queue: PASS");
 }
 '''

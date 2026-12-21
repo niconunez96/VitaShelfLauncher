@@ -535,6 +535,9 @@ static size_t list_start,grid_start;
 static VpLibraryModal library_modal=VP_LIBRARY_MODAL_NONE;
 static VpStateScreen state_screen;
 static size_t library_modal_row;
+enum { SCE_CTRL_START=8192 };
+static size_t missing_count=1;
+static size_t picker_first(void) { return library_modal_row/VP_PICKER_ROWS*VP_PICKER_ROWS; }
 static float panel_progress=1.f;
 static float library_modal_progress(void) { return panel_progress; }
 static int library_modal_rows(void) {
@@ -842,6 +845,8 @@ int main(void) {
 #include <assert.h>
 #include <stdio.h>
 enum { SCE_CTRL_TRIANGLE=32, SCE_CTRL_SQUARE=16, SCE_CTRL_SELECT=256, VP_UI_SOUND_ENTER=1 };
+enum { SCE_CTRL_START=512 };
+static size_t missing_count=1;
 static VpApp app;
 static unsigned int pressed;
 static VpLibraryModal modal;
@@ -861,6 +866,11 @@ static void apply_shortcuts(void) {
 int main(void) {
     vp_app_init(&app);
     VpView original=app.active_view;
+    pressed=SCE_CTRL_START; apply_shortcuts();
+    assert(modal==VP_LIBRARY_MODAL_ADD && pressed==0);
+    missing_count=0; modal=VP_LIBRARY_MODAL_NONE;
+    pressed=SCE_CTRL_START; apply_shortcuts();
+    assert(modal==VP_LIBRARY_MODAL_NONE);
     pressed=SCE_CTRL_SELECT; apply_shortcuts();
     assert(modal==VP_LIBRARY_MODAL_FILTERS && pressed==0);
     assert(app.library_level==VP_LEVEL_PLATFORMS && app.active_view==original && saves==0);

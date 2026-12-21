@@ -37,7 +37,10 @@ int main(int argc,char **argv) {
      strcpy(actual.items[i].genres,"Action"); }
   }
   size_t count=VP_MAX_ITEMS;
-   if(version==4) { actual.count=count; assert(fwrite(&actual,sizeof(actual),1,f)==1); }
+   if(version==4) {
+     struct OriginalV4 { VpItem items[VP_MAX_ITEMS]; size_t count; };
+     actual.count=count; assert(fwrite(&actual,sizeof(struct OriginalV4),1,f)==1);
+   }
   else assert(fwrite(&count,sizeof(count),1,f)==1);
   assert(!fclose(f)); return 0;
  }

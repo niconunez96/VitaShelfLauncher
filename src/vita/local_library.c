@@ -85,6 +85,11 @@ bool vp_local_icon_path(const VpItem *item, char *path, size_t capacity) {
 }
 
 static bool artwork_path(const VpItem *item, const char *cache, char *path, size_t capacity) {
+    if (item && cache && item->source==VP_SOURCE_FOLDER) {
+        const char *hash=strrchr(item->id,':');
+        return hash && strlen(hash+1)==16 && strspn(hash+1,"0123456789abcdef")==16 &&
+            snprintf(path,capacity,"%s/steamgrid-folder-%s.txt",cache,hash+1)<(int)capacity;
+    }
     return item && cache && item->source==VP_SOURCE_LOCAL && vp_vita_title_id_valid(item->launch_target) &&
         snprintf(path,capacity,"%s/steamgrid-%s.txt",cache,item->launch_target)<(int)capacity;
 }

@@ -14,6 +14,9 @@ typedef enum {
 } VpConnectionState;
 
 typedef enum { VP_ARTWORK_FOUND, VP_ARTWORK_NOT_FOUND, VP_ARTWORK_FAILED } VpArtworkResult;
+static inline bool vp_steamgrid_eligible(const VpItem *item) {
+    return item && (item->source==VP_SOURCE_LOCAL || item->source==VP_SOURCE_FOLDER);
+}
 bool vp_image_service_endpoint(const char *host, const char *endpoint, char *url, size_t capacity);
 VpConnectionState vp_image_service_check(const char *host, VpRommProbeBackend backend);
 VpConnectionState vp_steamgrid_check(const char *key, VpRommProbeBackend backend);
