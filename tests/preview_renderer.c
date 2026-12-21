@@ -105,7 +105,7 @@ void vita2d_draw_texture_tint_part_scale(const vita2d_texture *t,float x,float y
             assert(w*sx<=56 && h*sy<=56);
             favorite_card_draws++;
         }
-        assert((tint>>24)<=220);
+        assert(tint==0xff66d1ffu); /* #FFD166 in Vita ABGR */
     }
     if (t==button_atlas && w==64 && h==64) {
         assert(button_draw_count<32);
@@ -116,8 +116,14 @@ void vita2d_draw_texture_tint_part_scale(const vita2d_texture *t,float x,float y
     sync_texture(t);
     cairo_save(cr); cairo_rectangle(cr,x,y,w*sx,h*sy); cairo_clip(cr);
     cairo_translate(cr,x,y); cairo_scale(cr,sx,sy);
-    cairo_set_source_surface(cr,t->surface,-tx,-ty);
-    cairo_paint_with_alpha(cr,(tint>>24)/255.); cairo_restore(cr);
+    if (t==star_texture) {
+        source(tint);
+        cairo_mask_surface(cr,t->surface,-tx,-ty);
+    } else {
+        cairo_set_source_surface(cr,t->surface,-tx,-ty);
+        cairo_paint_with_alpha(cr,(tint>>24)/255.);
+    }
+    cairo_restore(cr);
 }
 void vita2d_draw_texture_tint_scale(const vita2d_texture *t,float x,float y,float sx,float sy,unsigned int tint) {
     vita2d_draw_texture_tint_part_scale(t,x,y,0,0,(float)t->w,(float)t->h,sx,sy,tint);
@@ -771,7 +777,10 @@ int main(int argc,char **argv) {
         frame.selected_cover=covers[app.selected_item%10];
         if (app.active_view==VP_VIEW_CAROUSEL)
             for (i=0;i<2*VP_UI_CAROUSEL_REACH+1;i++) frame.covers[i]=covers[i%10];
+        checking_favorites=c>=1 && c<=3;
         before=app; settle(&frame); assert(!memcmp(&app,&before,sizeof(app)));
+        if (checking_favorites) assert(favorite_card_draws==1);
+        checking_favorites=false;
         if (c==4) {
             const char *integrations=strstr(frame_text,"Integraciones\n"),*downloads=strstr(frame_text,"Descargas\n"),*about=strstr(frame_text,"Acerca de\n");
             assert(integrations && downloads && about && integrations<downloads && downloads<about);
