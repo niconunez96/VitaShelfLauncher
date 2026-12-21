@@ -63,6 +63,8 @@ if(DEFINED ENV{VITASDK})
   target_compile_options(vitashelflauncher PRIVATE -Werror=frame-larger-than=16384)
   # Keep DNS names out of curl's IP-only TLS path when Vita inet_pton returns -1.
   target_link_options(vitashelflauncher PRIVATE "LINKER:--wrap=inet_pton")
+  # Leave room for vita-elf-create to append SCE metadata before the data segment.
+  target_link_options(vitashelflauncher PRIVATE "LINKER:--defsym=__sce_headroom=0x1000")
   target_link_libraries(vitashelflauncher vitashelflauncher_core vita2d freetype png jpeg curl zip z zstd bz2 lzma ssl crypto m pthread
     SceCtrl_stub SceTouch_stub SceDisplay_stub SceGxm_stub SceLibKernel_stub SceAppMgr_stub SceCommonDialog_stub SceIme_stub
     ScePgf_stub SceIofilemgr_stub SceNet_stub SceNetCtl_stub SceSsl_stub SceSysmodule_stub SceAudio_stub
