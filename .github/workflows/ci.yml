@@ -65,8 +65,33 @@ jobs:
   build-vpk:
     name: Build VPK
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Calculate the next semantic version
+        id: version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          git fetch --tags --force
+          current=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          if [ -n "$current" ]; then
+            range="$current..$AFTER"
+          elif [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            current="v0.0.0"
+            range="$BEFORE..$AFTER"
+          else
+            echo "Cannot establish a first-release commit range" >&2
+            exit 1
+          fi
+          next=$(python3 scripts/next_version.py --current "$current" --range "$range")
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+          echo "VP_RELEASE_TAG=$next" >> "$GITHUB_ENV"
       - name: Validate and export release credentials
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -89,6 +114,8 @@ jobs:
             echo "VP_EOF"
           } >> "$GITHUB_ENV"
       - name: Build VPK with VitaSDK
+        env:
+          VP_RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: ./scripts/build-vpk.sh --clean
       - name: Upload VPK
         uses: actions/upload-artifact@v4
@@ -115,29 +142,10 @@ jobs:
         with:
           name: vitashelflauncher-vpk
           path: release-assets
-      - name: Calculate the next semantic version
-        id: version
-        env:
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-        run: |
-          git fetch --tags --force
-          current=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          if [ -n "$current" ]; then
-            range="$current..$AFTER"
-          elif [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
-            current="v0.0.0"
-            range="$BEFORE..$AFTER"
-          else
-            echo "Cannot establish a first-release commit range" >&2
-            exit 1
-          fi
-          next=$(python3 scripts/next_version.py --current "$current" --range "$range")
-          echo "tag=$next" >> "$GITHUB_OUTPUT"
       - name: Create annotated tag and GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.build-vpk.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
