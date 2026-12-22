@@ -7,11 +7,12 @@
 
 int main(void) {
     VpRelease r;
-    assert(vp_update_parse(&r, "v0.9.99", "v0.10.0" BODY));
+    assert(vp_update_parse(&r, "v0.9.99", "v0.10.0" BODY) == VP_RELEASE_NEW);
     assert(!strcmp(r.tag,"v0.10.0") && r.size == 120 && r.expanded == 320);
     assert(!strcmp(r.digest,HASH) && r.count == 2 && !strcmp(r.lines[1],"Second"));
-    assert(!vp_update_parse(&r,"v1.0.0","v0.99.99" BODY));
-    assert(!vp_update_parse(&r,"v1.0.0","v1.0.0" BODY));
+    assert(vp_update_parse(&r,"v1.0.0","v0.99.99" BODY) == VP_RELEASE_CURRENT);
+    assert(vp_update_parse(&r,"v1.0.0","v1.0.0" BODY) == VP_RELEASE_CURRENT);
+    assert(vp_update_parse(&r,"v1.0.0","v1.0.0\n") == VP_RELEASE_INVALID);
     assert(!vp_update_parse(&r,"v1.0.0","v1.0.1-beta" BODY));
     assert(!vp_update_parse(&r,"dev","v1.0.1" BODY));
     assert(!vp_update_parse(&r,"v1.0.0","v1.0.1\n120\n320\nabc\n"));

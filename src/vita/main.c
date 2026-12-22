@@ -2117,6 +2117,10 @@ static void handle_settings_input(VpApp *app, unsigned int pressed) {
         }
         return;
     }
+    if (settings_section == VP_SETTINGS_ABOUT) {
+        if (pressed & SCE_CTRL_CROSS) vp_update_check(&update);
+        return;
+    }
     if (settings_section == VP_SETTINGS_LANGUAGE) {
         if (pressed & SCE_CTRL_UP) {
             settings_field = 0;
@@ -3544,6 +3548,10 @@ static unsigned int touch_navigation_pressed(int x, int y) {
         if (slot>=0) { settings_section=slot; return SCE_CTRL_CROSS; }
         return 0;
     }
+    if (settings_section == VP_SETTINGS_ABOUT) {
+        VpUiRect r = vp_ui_update_button();
+        return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h ? SCE_CTRL_CROSS : 0;
+    }
     if (settings_section == VP_SETTINGS_LANGUAGE) {
         for (int option = 0; option < VP_LANG_COUNT; option++) {
             VpUiRect rect = vp_ui_language_option_rect((size_t)option);
@@ -3902,10 +3910,13 @@ int main(void) {
             app.installation_armed = false;
             installation_armed_at = 0;
         }
-        bool can_offer = !language_selector_active && !settings_detail_active && !romm_pairing.active &&
+        bool manual_about = update.checking && app.active_screen == VP_SCREEN_SETTINGS && settings_section == VP_SETTINGS_ABOUT;
+        bool can_offer = !language_selector_active && (!settings_detail_active || manual_about) && !romm_pairing.active &&
             library_modal == VP_LIBRARY_MODAL_NONE && !touch_gesture.active && !pending_user_job.active &&
             !background_job.active && !app.installation_armed;
-        if (vp_update_poll(&update, can_offer, pressed, update_tap)) {
+        bool update_consumed = vp_update_poll(&update, can_offer, pressed, update_tap);
+        if (update.notice) show_notification(&app, "%s", vp_tr(update.notice));
+        if (update_consumed) {
             touch_gesture.dragging = touch_gesture.settling = false;
         } else if (handle_language_selector_input(&app, pressed)) {
             /* Gate active: consume input and skip all normal handling. */

@@ -10,5 +10,6 @@ typedef struct {
     char lines[128][57];
 } VpRelease;
 
-bool vp_update_parse(VpRelease *release, const char *current, const char *manifest);
+typedef enum { VP_RELEASE_INVALID, VP_RELEASE_CURRENT, VP_RELEASE_NEW } VpReleaseStatus;
+VpReleaseStatus vp_update_parse(VpRelease *release, const char *current, const char *manifest);
 int vp_update_hit(int x, int y);

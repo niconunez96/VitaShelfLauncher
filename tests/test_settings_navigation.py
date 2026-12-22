@@ -571,6 +571,10 @@ static struct {
 static void vp_ui_audio_play(int sound) { (void)sound; }
 static void refresh_catalog_view_cache(VpApp *value) { (void)value; }
 static void request_romm_check(void) { checks++; }
+#include "updater.h"
+static VpUpdateView update;
+static void vp_test_check(VpUpdateView *view) { view->checking=true; }
+#define vp_update_check vp_test_check
 static void show_notification(VpApp *app, const char *format, ...) {
     va_list args;
     (void)app;
@@ -717,6 +721,14 @@ int main(void) {
     handle_settings_input(&app,SCE_CTRL_CROSS);
     handle_settings_input(&app,SCE_CTRL_TRIANGLE);
     assert(settings_detail_active && !settings_integration_active && syncs==1 && checks==1);
+    assert(!update.checking);
+    handle_settings_input(&app,SCE_CTRL_CROSS);
+    assert(update.checking);
+    update.checking=false;
+    VpUiRect check=vp_ui_update_button();
+    assert(!touch_navigation_pressed(check.x+check.w,check.y));
+    handle_settings_input(&app,touch_navigation_pressed(check.x,check.y));
+    assert(update.checking);
     handle_settings_input(&app,SCE_CTRL_CIRCLE);
     assert(!settings_detail_active);
     app.active_screen=VP_SCREEN_SETTINGS;

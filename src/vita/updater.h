@@ -7,8 +7,11 @@ typedef struct {
     const VpRelease *release;
     VpUpdateState state;
     int row, choice, percent;
+    bool checking;
+    const char *notice;
 } VpUpdateView;
 
 const char *vp_update_init(void);
+void vp_update_check(VpUpdateView *view);
 bool vp_update_poll(VpUpdateView *view, bool can_open, unsigned pressed, int tap);
 bool vp_update_idle(void);

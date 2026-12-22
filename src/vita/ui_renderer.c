@@ -771,7 +771,13 @@ static void settings(const VpUiFrame *f) {
         icon("ui_info",334,126,36);
         text(f,VP_TYPE_HERO_TITLE,384,155,502,panel_primary,"Acerca de");
         (void)snprintf(detail,sizeof(detail),vp_tr("VitaShelf Launcher · %s"),f->app_version?f->app_version:"—");
-        text(f,VP_TYPE_LIST_TITLE,334,191,552,panel_primary,detail);
+        VpUiRect check=vp_ui_update_button();
+        text(f,VP_TYPE_LIST_TITLE,334,191,check.x-346,panel_primary,detail);
+        bool checking=f->update && f->update->checking;
+        glass(check,!checking,false);
+        const char *label=vp_tr(checking?"Buscando…":"Buscar actualizaciones");
+        int width=vp_ui_text_width(f->font,VP_TYPE_DESCRIPTION,false,label);
+        text(f,VP_TYPE_DESCRIPTION,check.x+(check.w-width)/2,check.y+29,check.w,panel_primary,label);
         (void)snprintf(detail,sizeof(detail),vp_tr("Libre: %.1f GiB / %.1f GiB"),f->storage_free/1073741824.,f->storage_total/1073741824.);
         text(f,VP_TYPE_DESCRIPTION,334,224,552,panel_muted,detail);
         text(f,VP_TYPE_DESCRIPTION,334,250,552,panel_muted,"Descargas: ux0:data/vitashelflauncher/downloads/");
@@ -1115,6 +1121,8 @@ static void footer(const VpUiFrame *f) {
         else if (item->source==VP_SOURCE_HOMEBREW) action=vp_tr("Instalar");
     }
     if (downloads) action=vp_tr("Cancelar / Reintentar");
+    if (f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_ABOUT)
+        action=vp_tr(f->update && f->update->checking?"Buscando…":"Buscar actualizaciones");
     if (f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_APPEARANCE)
         action=f->settings_field==VP_UI_APPEARANCE_MOTION_SLOT?vp_tr("Activar / Desactivar"):
                f->settings_field==VP_UI_APPEARANCE_TEXT_COLOR_SLOT?vp_tr("Cambiar color"):vp_tr("Aplicar fondo");

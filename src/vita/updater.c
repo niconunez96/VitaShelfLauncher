@@ -16,6 +16,7 @@ static char current[32], manifest[17000];
 static VpRelease release;
 static atomic_int result, percent;
 static atomic_bool running;
+static VpReleaseStatus check_status;
 
 typedef struct {
     FILE *file;
@@ -111,7 +112,11 @@ static void *worker(void *install) {
     if (install) result = download();
     else {
         Transfer t = {NULL, 0, sizeof(manifest)-1};
-        if (fetch(RELEASES "latest/download/update.txt", &t) && vp_update_parse(&release, current, manifest))
+        if (fetch(RELEASES "latest/download/update.txt", &t)) {
+            manifest[t.used] = '\0';
+            check_status = vp_update_parse(&release, current, manifest);
+        }
+        if (check_status == VP_RELEASE_NEW)
             result = remove(UPDATE_FAILED) == 0 ? VP_UPDATE_ERROR : VP_UPDATE_OFFER;
     }
     running = false;
@@ -120,6 +125,7 @@ static void *worker(void *install) {
 
 static void start(bool install) {
     pthread_t thread;
+    if (!install) check_status = VP_RELEASE_INVALID;
     running = true;
     percent = 0;
     if (pthread_create(&thread, NULL, worker, install ? &release : NULL) == 0) pthread_detach(thread);
@@ -143,14 +149,17 @@ const char *vp_update_init(void) {
         "* Check available storage before downloading\n"
         "* Verify downloads before installation\n"
         "* Skip an update until the next launch";
-    if (vp_update_parse(&release, "v0.23.0", sample)) result = VP_UPDATE_OFFER;
+    if (vp_update_parse(&release, "v0.23.0", sample) == VP_RELEASE_NEW) result = VP_UPDATE_OFFER;
     return "v0.23.0";
 #else
     FILE *file = fopen("app0:release.txt", "rb");
     if (!file) return VP_APP_VERSION;
     size_t n = fread(current, 1, sizeof(current), file);
     fclose(file);
-    if (!n || n == sizeof(current)) return VP_APP_VERSION;
+    if (!n || n == sizeof(current)) {
+        current[0] = '\0';
+        return VP_APP_VERSION;
+    }
     start(false);
     return current;
 #endif
@@ -158,12 +167,32 @@ const char *vp_update_init(void) {
 
 bool vp_update_idle(void) { return !running; }
 
+void vp_update_check(VpUpdateView *view) {
+    if (view->checking || view->state) return;
+    view->checking = true;
+    if (running || result) return; /* Join a startup check or its pending offer. */
+#ifdef VP_UPDATE_PREVIEW
+    result = VP_UPDATE_OFFER;
+#else
+    if (*current) start(false);
+#endif
+}
+
 bool vp_update_poll(VpUpdateView *view, bool can_open, unsigned pressed, int tap) {
+    view->notice = NULL;
+    if (view->checking && !running && !result) {
+        view->checking = false;
+        if (!*current) view->notice = "Actualizaciones disponibles solo en versiones oficiales";
+        else if (check_status == VP_RELEASE_CURRENT) view->notice = "VitaShelf está actualizado";
+        else view->notice = "No se pudieron buscar actualizaciones. Inténtalo de nuevo";
+    }
     if (!view->state && !can_open) return false;
     view->percent = percent;
     if (!running && result) {
         view->release = &release;
         view->state = atomic_exchange(&result, VP_UPDATE_NONE);
+        view->checking = false;
+        view->row = 0;
         view->choice = 0;
         if (view->state == VP_UPDATE_READY) {
             sceAppMgrLoadExec("app0:updater.self", NULL, NULL);

@@ -133,6 +133,11 @@ static const VpTranslation translations[] = {
     {"Sin datos", "No data"},
 
     /* About */
+    {"Buscar actualizaciones", "Check for updates"},
+    {"Buscando…", "Checking…"},
+    {"VitaShelf está actualizado", "VitaShelf is up to date"},
+    {"No se pudieron buscar actualizaciones. Inténtalo de nuevo", "Could not check for updates. Try again"},
+    {"Actualizaciones disponibles solo en versiones oficiales", "Updates are only available on official releases"},
     {"Libre: %.1f GiB / %.1f GiB", "Free: %.1f GiB / %.1f GiB"},
     {"Descargas: ux0:data/vitashelflauncher/downloads/", "Downloads: ux0:data/vitashelflauncher/downloads/"},
     {"Imágenes: ux0:data/vitashelflauncher/cache/covers/", "Images: ux0:data/vitashelflauncher/cache/covers/"},
