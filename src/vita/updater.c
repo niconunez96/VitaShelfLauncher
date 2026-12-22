@@ -130,6 +130,22 @@ static void start(bool install) {
 }
 
 const char *vp_update_init(void) {
+#ifdef VP_UPDATE_PREVIEW
+    static const char sample[] =
+        "v0.24.0\n6291456\n10485760\n"
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+        "Preview only: Accept and Skip close this dialog.\n"
+        "No files will be downloaded or installed.\n"
+        "What's new in this sample release:\n"
+        "* Check for new versions at launch\n"
+        "* Read release notes on your Vita\n"
+        "* Scroll with Up and Down or tap the arrows\n"
+        "* Check available storage before downloading\n"
+        "* Verify downloads before installation\n"
+        "* Skip an update until the next launch";
+    if (vp_update_parse(&release, "v0.23.0", sample)) result = VP_UPDATE_OFFER;
+    return "v0.23.0";
+#else
     FILE *file = fopen("app0:release.txt", "rb");
     if (!file) return VP_APP_VERSION;
     size_t n = fread(current, 1, sizeof(current), file);
@@ -137,6 +153,7 @@ const char *vp_update_init(void) {
     if (!n || n == sizeof(current)) return VP_APP_VERSION;
     start(false);
     return current;
+#endif
 }
 
 bool vp_update_idle(void) { return !running; }
@@ -167,9 +184,13 @@ bool vp_update_poll(VpUpdateView *view, bool can_open, unsigned pressed, int tap
     if (pressed & SCE_CTRL_CIRCLE || ((pressed & SCE_CTRL_CROSS) && view->choice))
         view->state = VP_UPDATE_NONE;
     else if (pressed & SCE_CTRL_CROSS) {
+#ifdef VP_UPDATE_PREVIEW
+        view->state = VP_UPDATE_NONE;
+#else
         view->state = VP_UPDATE_BUSY;
         view->percent = 0;
         start(true);
+#endif
     }
     return true;
 }

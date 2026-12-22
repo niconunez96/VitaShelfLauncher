@@ -61,6 +61,10 @@ if(DEFINED ENV{VITASDK})
     src/vita/image_batch_transport.c)
   target_include_directories(vitashelflauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_definitions(vitashelflauncher PRIVATE VP_APP_VERSION="${VITA_VERSION}")
+  if("$ENV{VP_UPDATE_PREVIEW}" STREQUAL "1")
+    message(STATUS "Update preview enabled: sample notes, no installation")
+    target_compile_definitions(vitashelflauncher PRIVATE VP_UPDATE_PREVIEW=1)
+  endif()
   # Catch large automatic buffers before they can exhaust a Vita thread stack.
   target_compile_options(vitashelflauncher PRIVATE -Werror=frame-larger-than=16384)
   # Keep DNS names out of curl's IP-only TLS path when Vita inet_pton returns -1.
