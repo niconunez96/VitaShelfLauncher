@@ -34,7 +34,35 @@ if(DEFINED ENV{VITASDK})
   include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
   set(VITA_APP_NAME "VitaShelf Launcher")
   set(VITA_TITLEID "VSHELF001")
-  set(VITA_VERSION "01.00")
+  set(VP_RELEASE_TAG "$ENV{VP_RELEASE_TAG}" CACHE STRING "Release tag (vX.Y.Z) used to derive the Vita display version")
+  set(VP_VITA_VERSION "$ENV{VP_VITA_VERSION}" CACHE STRING "Vita display version XX.YY override")
+  set(VITA_DISPLAY_VERSION "01.00")
+  set(VP_APP_VERSION "${VITA_DISPLAY_VERSION}")
+  if(NOT VP_VITA_VERSION STREQUAL "")
+    if(NOT VP_VITA_VERSION MATCHES "^[0-9][0-9]\.[0-9][0-9]$")
+      message(FATAL_ERROR "VP_VITA_VERSION must match XX.YY")
+    endif()
+    set(VITA_DISPLAY_VERSION "${VP_VITA_VERSION}")
+    set(VP_APP_VERSION "${VITA_DISPLAY_VERSION}")
+  endif()
+  if(NOT VP_RELEASE_TAG STREQUAL "")
+    if(NOT VP_RELEASE_TAG MATCHES "^v([0-9]+)\.([0-9]+)\.([0-9]+)$")
+      message(FATAL_ERROR "VP_RELEASE_TAG must match vX.Y.Z")
+    endif()
+    string(REGEX REPLACE "^v([0-9]+)\.([0-9]+)\.([0-9]+)$" "\\1" VP_RELEASE_MAJOR "${VP_RELEASE_TAG}")
+    string(REGEX REPLACE "^v([0-9]+)\.([0-9]+)\.([0-9]+)$" "\\2" VP_RELEASE_MINOR "${VP_RELEASE_TAG}")
+    if(VP_RELEASE_MAJOR LESS 0 OR VP_RELEASE_MAJOR GREATER 99 OR VP_RELEASE_MINOR LESS 0 OR VP_RELEASE_MINOR GREATER 99)
+      message(FATAL_ERROR "VP_RELEASE_TAG major/minor must fit Vita APP_VER XX.YY")
+    endif()
+    if(VP_RELEASE_MAJOR LESS 10)
+      set(VP_RELEASE_MAJOR "0${VP_RELEASE_MAJOR}")
+    endif()
+    if(VP_RELEASE_MINOR LESS 10)
+      set(VP_RELEASE_MINOR "0${VP_RELEASE_MINOR}")
+    endif()
+    set(VITA_DISPLAY_VERSION "${VP_RELEASE_MAJOR}.${VP_RELEASE_MINOR}")
+    set(VP_APP_VERSION "${VP_RELEASE_TAG}")
+  endif()
 
   add_executable(vitashelflauncher
     src/core/i18n.c
@@ -58,7 +86,7 @@ if(DEFINED ENV{VITASDK})
     src/vita/image_service.c
     src/vita/image_batch_transport.c)
   target_include_directories(vitashelflauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-  target_compile_definitions(vitashelflauncher PRIVATE VP_APP_VERSION="${VITA_VERSION}")
+  target_compile_definitions(vitashelflauncher PRIVATE VP_APP_VERSION="${VP_APP_VERSION}")
   # Catch large automatic buffers before they can exhaust a Vita thread stack.
   target_compile_options(vitashelflauncher PRIVATE -Werror=frame-larger-than=16384)
   # Keep DNS names out of curl's IP-only TLS path when Vita inet_pton returns -1.
@@ -105,7 +133,7 @@ if(DEFINED ENV{VITASDK})
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/blueglass/fonts/Inter-${weight}.ttf" "assets/blueglass/fonts/Inter-${weight}.ttf")
   endforeach()
   vita_create_vpk(vitashelflauncher.vpk ${VITA_TITLEID} eboot.bin
-    VERSION ${VITA_VERSION}
+    VERSION ${VITA_DISPLAY_VERSION}
      NAME ${VITA_APP_NAME}
      FILE ${CMAKE_CURRENT_SOURCE_DIR}/themes/default/theme.ini assets/default/theme.ini
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/icon0.png sce_sys/icon0.png
