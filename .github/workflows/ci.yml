@@ -152,5 +152,7 @@ jobs:
           git tag -a "$TAG" -m "Release $TAG"
           git push origin "$TAG"
           mv release-assets/vitashelflauncher.vpk "release-assets/VitaShelfLauncher-${TAG}.vpk"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
+          python3 scripts/stamp_release.py "$TAG" release-assets notes.md
           gh release create "$TAG" "release-assets/VitaShelfLauncher-${TAG}.vpk" \
-            --title "VitaShelf Launcher ${TAG}" --generate-notes
+            release-assets/update.txt --title "VitaShelf Launcher ${TAG}" --notes-file notes.md

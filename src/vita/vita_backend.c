@@ -1,4 +1,5 @@
 #include "vita_backend.h"
+#include "update_install.h"
 #include "image_batch_transport.h"
 #include "image_service.h"
 #include "i18n.h"
@@ -593,7 +594,7 @@ static bool extract_vpk(const char *vpk_path, const char *destination) {
         char output[512];
         zip_file_t *input;
         SceUID output_fd;
-        if (entry == NULL || has_unsafe_path(entry) ||
+        if (entry == NULL || !*entry || strchr(entry, ':') || has_unsafe_path(entry) ||
             snprintf(output, sizeof(output), "%s/%s", destination, entry) >= (int)sizeof(output)) {
             zip_close(archive);
             return false;
@@ -634,8 +635,11 @@ static bool extract_vpk(const char *vpk_path, const char *destination) {
                 offset += (size_t)write_count;
             }
         }
-        zip_fclose(input);
-        sceIoClose(output_fd);
+        int input_result = zip_fclose(input);
+        if (sceIoClose(output_fd) < 0 || input_result != 0) {
+            zip_close(archive);
+            return false;
+        }
     }
     zip_close(archive);
     return true;
@@ -1330,6 +1334,14 @@ bool vp_vita_write_psp_boot_request(const char *image_path) {
         return false;
     }
     return true;
+}
+
+/* Run only while the regular install worker is idle: extraction shares its scratch buffer. */
+bool vp_stage_update(void) {
+    const char *header = UPDATE_ROOT "/sce_sys/package/head.bin";
+    if (sceIoMkdir(UPDATE_ROOT, 0777) < 0 || !extract_vpk(UPDATE_VPK, UPDATE_ROOT)) return false;
+    (void)sceIoMkdir(UPDATE_ROOT "/sce_sys/package", 0777);
+    return copy_whole_file("ux0:app/VSHELF001/sce_sys/package/head.bin", header);
 }
 
 static bool promote_vpk(const char *vpk_path) {

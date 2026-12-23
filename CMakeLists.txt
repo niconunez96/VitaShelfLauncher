@@ -65,6 +65,8 @@ if(DEFINED ENV{VITASDK})
   endif()
 
   add_executable(vitashelflauncher
+    src/core/update.c
+    src/vita/updater.c
     src/core/i18n.c
     src/vita/main.c
     src/vita/local_library.c
@@ -87,6 +89,10 @@ if(DEFINED ENV{VITASDK})
     src/vita/image_batch_transport.c)
   target_include_directories(vitashelflauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_definitions(vitashelflauncher PRIVATE VP_APP_VERSION="${VP_APP_VERSION}")
+  if("$ENV{VP_UPDATE_PREVIEW}" STREQUAL "1")
+    message(STATUS "Update preview enabled: sample notes, no installation")
+    target_compile_definitions(vitashelflauncher PRIVATE VP_UPDATE_PREVIEW=1)
+  endif()
   # Catch large automatic buffers before they can exhaust a Vita thread stack.
   target_compile_options(vitashelflauncher PRIVATE -Werror=frame-larger-than=16384)
   # Keep DNS names out of curl's IP-only TLS path when Vita inet_pton returns -1.
@@ -100,6 +106,10 @@ if(DEFINED ENV{VITASDK})
   configure_file("$ENV{VITASDK}/arm-vita-eabi/ssl/openssl.cnf"
     "${CMAKE_CURRENT_BINARY_DIR}/openssl.cnf" COPYONLY)
   vita_create_self(eboot.bin vitashelflauncher UNSAFE)
+  find_file(UPDATE_CA ca-certificates.crt PATHS /etc/ssl/certs NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  add_executable(update_helper src/vita/update_helper.c)
+  target_link_libraries(update_helper vitashelflauncher_core SceAppMgr_stub SceSysmodule_stub ScePromoterUtil_stub_weak)
+  vita_create_self(updater.self update_helper UNSAFE)
   # Explicit inventory: every mapped system needs both its original logo and banner.
   # Only runtime resources are packaged; source vectors and previews stay in the repo.
   set(VP_BLUEGLASS_LOGOS
@@ -136,6 +146,8 @@ if(DEFINED ENV{VITASDK})
     VERSION ${VITA_DISPLAY_VERSION}
      NAME ${VITA_APP_NAME}
      FILE ${CMAKE_CURRENT_SOURCE_DIR}/themes/default/theme.ini assets/default/theme.ini
+             ${CMAKE_CURRENT_BINARY_DIR}/updater.self updater.self
+             ${UPDATE_CA} update-ca.pem
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/icon0.png sce_sys/icon0.png
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/template.xml sce_sys/livearea/contents/template.xml
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/startup.png sce_sys/livearea/contents/startup.png
@@ -159,7 +171,8 @@ if(DEFINED ENV{VITASDK})
             ${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/04-volver-salir.wav assets/audio/04-volver-salir.wav
             ${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/05-iniciar-descarga.wav assets/audio/05-iniciar-descarga.wav
             ${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/06-descarga-completa.wav assets/audio/06-descarga-completa.wav
-            ${VP_BLUEGLASS_FILES})
+             ${VP_BLUEGLASS_FILES})
+  add_dependencies(vitashelflauncher.vpk-vpk updater.self-self)
 else()
   message(STATUS "VITASDK not set: only vitashelflauncher_core is configured")
 endif()

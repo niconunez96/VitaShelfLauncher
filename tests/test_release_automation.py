@@ -227,7 +227,9 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("./scripts/build-vpk.sh --clean", workflow)
         self.assertIn("needs: [validate, host-tests, build-vpk]", workflow)
         self.assertIn("gh release create", workflow)
-        self.assertIn("--generate-notes", workflow)
+        self.assertIn("releases/generate-notes", workflow)
+        self.assertIn("--notes-file notes.md", workflow)
+        self.assertIn("release-assets/update.txt", workflow)
 
     def test_ci_workflow_never_exposes_image_service_key_to_pull_requests(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

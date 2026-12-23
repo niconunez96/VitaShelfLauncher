@@ -51,6 +51,14 @@ then choose **Square → Show platform**.
 3. Select the VPK in VitaShell, press `X`, and confirm installation.
 4. Open **VitaShelf Launcher** from LiveArea.
 
+### Updating on the Vita
+
+Official releases check GitHub in the background at launch. When an update appears, use Up/Down to read the notes. Press `X` on **Accept** to download, verify, install and restart. Select **Skip** or press `Circle` to continue until the next launch. You can also tap either button. Offline launches proceed normally.
+
+To check again after skipping, open **Settings → About → Check for updates**. If you're already up to date, a notification confirms it.
+
+Install the first updater-enabled release through VitaShell. Local builds without a release tag skip the check.
+
 ## Language / Idioma
 
 In **Settings → Language**, choose **Español** or **English** with the directional pad and `X`, or tap the option; the choice saves automatically. If no language is configured, the app shows a full-screen selector before the library on first launch.

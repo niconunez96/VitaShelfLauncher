@@ -35,6 +35,11 @@ static bool sfo_string(const unsigned char *data, size_t size, const char *key,
     return false;
 }
 
+bool vp_launcher_sfo(const void *data, size_t size) {
+    char id[16];
+    return data && sfo_string(data,size,"TITLE_ID",id,sizeof(id)) && !strcmp(id,"VSHELF001");
+}
+
 bool vp_vita_title_from_sfo(VpItem *item, const void *data, size_t size) {
     char id[16], title[VP_TEXT], category[8];
     size_t i;

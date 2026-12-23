@@ -141,6 +141,7 @@ VpUiRect vp_ui_wallpaper_tile(size_t slot);
 VpUiRect vp_ui_wallpaper_motion_row(void);
 VpUiRect vp_ui_text_color_row(void);
 VpUiRect vp_ui_language_option_rect(size_t slot);
+static inline VpUiRect vp_ui_update_button(void) { return (VpUiRect){648,158,238,46}; }
 VpUiRect vp_ui_language_selector_panel(void);
 VpUiRect vp_ui_language_selector_option(size_t slot);
 int vp_ui_touch_appearance_slot(int x, int y);

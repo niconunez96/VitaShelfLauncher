@@ -100,6 +100,8 @@ static bool settings_ime_active;
 static SceWChar16 settings_ime_buffer[VP_URL];
 static unsigned long long installation_armed_at;
 static bool language_selector_active;
+static VpUpdateView update;
+static const char *installed_version;
 static int language_selector_option;
 static bool language_selector_error;
 typedef enum { VP_TOUCH_AXIS_NONE, VP_TOUCH_AXIS_HORIZONTAL, VP_TOUCH_AXIS_VERTICAL } VpTouchAxis;
@@ -2115,6 +2117,10 @@ static void handle_settings_input(VpApp *app, unsigned int pressed) {
         }
         return;
     }
+    if (settings_section == VP_SETTINGS_ABOUT) {
+        if (pressed & SCE_CTRL_CROSS) vp_update_check(&update);
+        return;
+    }
     if (settings_section == VP_SETTINGS_LANGUAGE) {
         if (pressed & SCE_CTRL_UP) {
             settings_field = 0;
@@ -2997,7 +3003,8 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
     frame->image_service_host=romm_config.image_proxy_url[0]?romm_config.image_proxy_url:romm_config.base_url;
     frame->steamgrid_state=steamgrid_state;
     frame->image_service_state=image_service_state;
-    frame->app_version = VP_APP_VERSION;
+    frame->app_version = installed_version;
+    frame->update = &update;
     frame->romm_catalog_available = catalog_server[0] && !strcmp(catalog_server,romm_config.base_url);
     (void)snprintf(frame->romm_last_sync,sizeof(frame->romm_last_sync),"%s",
                    frame->romm_catalog_available?catalog_synced_at:"");
@@ -3541,6 +3548,10 @@ static unsigned int touch_navigation_pressed(int x, int y) {
         if (slot>=0) { settings_section=slot; return SCE_CTRL_CROSS; }
         return 0;
     }
+    if (settings_section == VP_SETTINGS_ABOUT) {
+        VpUiRect r = vp_ui_update_button();
+        return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h ? SCE_CTRL_CROSS : 0;
+    }
     if (settings_section == VP_SETTINGS_LANGUAGE) {
         for (int option = 0; option < VP_LANG_COUNT; option++) {
             VpUiRect rect = vp_ui_language_option_rect((size_t)option);
@@ -3761,6 +3772,7 @@ int main(void) {
     bool curl_cleanup_allowed;
     bool request_quit = false;
     bool rendered_once = false;
+    bool touching_update = false;
     vp_vita_thread_set_priority(VP_VITA_THREAD_PRIORITY_UI);
     vp_app_init(&app);
     vp_download_queue_init(&download_queue);
@@ -3815,10 +3827,11 @@ int main(void) {
     (void)sceSysmoduleLoadModule(SCE_SYSMODULE_IME);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     (void)sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+    installed_version = vp_update_init();
     for (;;) {
         unsigned int pressed;
         VpUiFrame frame;
-        if (download_job_in_progress())
+        if (download_job_in_progress() || update.state == VP_UPDATE_BUSY)
             (void)sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
         if (settings_ime_active) {
             vp_nav_repeat_reset(&nav_repeat);
@@ -3834,7 +3847,7 @@ int main(void) {
         handle_app_events(&app, &request_quit);
         if (request_quit) break;
         background_job_poll(&app);
-        {
+        if (!update.state) {
             bool user_job_started = start_pending_user_job();
             if (user_job_started) {
                 /* the explicit request owns the slot just released by the poll */
@@ -3859,7 +3872,7 @@ int main(void) {
                 }
             }
         }
-        state_job_retry_poll();
+        if (!update.state) state_job_retry_poll();
         sceCtrlPeekBufferPositive(0, &pad, 1);
         pressed = pad.buttons & ~previous;
         previous = pad.buttons;
@@ -3878,7 +3891,14 @@ int main(void) {
                                                sceKernelGetProcessTimeWide(), &nav_repeat);
         }
         memset(&touch, 0, sizeof(touch));
-        if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) >= 0)
+        int update_tap = -1;
+        int sampled = sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);
+        if (update.state) {
+            if (sampled >= 0 && touch.reportNum == 1 && !touching_update)
+                update_tap = vp_update_hit(touch_coordinate_x(touch.report[0].x),
+                                           touch_coordinate_y(touch.report[0].y));
+            touching_update = touch.reportNum != 0;
+        } else if (sampled >= 0)
             pressed |= touch_gesture_pressed(&touch, &touch_gesture);
         else {
             touch_gesture.dragging=touch_gesture.settling=false;
@@ -3890,7 +3910,15 @@ int main(void) {
             app.installation_armed = false;
             installation_armed_at = 0;
         }
-        if (handle_language_selector_input(&app, pressed)) {
+        bool manual_about = update.checking && app.active_screen == VP_SCREEN_SETTINGS && settings_section == VP_SETTINGS_ABOUT;
+        bool can_offer = !language_selector_active && (!settings_detail_active || manual_about) && !romm_pairing.active &&
+            library_modal == VP_LIBRARY_MODAL_NONE && !touch_gesture.active && !pending_user_job.active &&
+            !background_job.active && !app.installation_armed;
+        bool update_consumed = vp_update_poll(&update, can_offer, pressed, update_tap);
+        if (update.notice) show_notification(&app, "%s", vp_tr(update.notice));
+        if (update_consumed) {
+            touch_gesture.dragging = touch_gesture.settling = false;
+        } else if (handle_language_selector_input(&app, pressed)) {
             /* Gate active: consume input and skip all normal handling. */
         } else if (library_modal != VP_LIBRARY_MODAL_NONE) {
             handle_library_modal_input(pressed);
@@ -4019,7 +4047,7 @@ int main(void) {
     vp_ui_fonts_free(font);
     vita2d_fini();
     pthread_mutex_lock(&background_job.mutex);
-    curl_cleanup_allowed = !background_job.active;
+    curl_cleanup_allowed = !background_job.active && vp_update_idle();
     pthread_mutex_unlock(&background_job.mutex);
     if (curl_cleanup_allowed) {
         vp_vita_http_share_cleanup();

@@ -6,6 +6,7 @@
 #include "ui_presentation.h"
 #include "integrations.h"
 #include "savestate_sync.h"
+#include "updater.h"
 
 /* Read-only presentation snapshot. All catalog actions remain in main/core. */
 typedef struct {
@@ -41,6 +42,7 @@ typedef struct {
     VpUiSyncStatus sync;
     VpUiPreferences preferences;
     const char *app_version;
+    const VpUpdateView *update;
     bool romm_catalog_available;
     char romm_last_sync[32];
     const char *romm_url, *pair_code, *active_theme;

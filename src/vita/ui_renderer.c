@@ -771,7 +771,13 @@ static void settings(const VpUiFrame *f) {
         icon("ui_info",334,126,36);
         text(f,VP_TYPE_HERO_TITLE,384,155,502,panel_primary,"Acerca de");
         (void)snprintf(detail,sizeof(detail),vp_tr("VitaShelf Launcher · %s"),f->app_version?f->app_version:"—");
-        text(f,VP_TYPE_LIST_TITLE,334,191,552,panel_primary,detail);
+        VpUiRect check=vp_ui_update_button();
+        text(f,VP_TYPE_LIST_TITLE,334,191,check.x-346,panel_primary,detail);
+        bool checking=f->update && f->update->checking;
+        glass(check,!checking,false);
+        const char *label=vp_tr(checking?"Buscando…":"Buscar actualizaciones");
+        int width=vp_ui_text_width(f->font,VP_TYPE_DESCRIPTION,false,label);
+        text(f,VP_TYPE_DESCRIPTION,check.x+(check.w-width)/2,check.y+29,check.w,panel_primary,label);
         (void)snprintf(detail,sizeof(detail),vp_tr("Libre: %.1f GiB / %.1f GiB"),f->storage_free/1073741824.,f->storage_total/1073741824.);
         text(f,VP_TYPE_DESCRIPTION,334,224,552,panel_muted,detail);
         text(f,VP_TYPE_DESCRIPTION,334,250,552,panel_muted,"Descargas: ux0:data/vitashelflauncher/downloads/");
@@ -1115,6 +1121,8 @@ static void footer(const VpUiFrame *f) {
         else if (item->source==VP_SOURCE_HOMEBREW) action=vp_tr("Instalar");
     }
     if (downloads) action=vp_tr("Cancelar / Reintentar");
+    if (f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_ABOUT)
+        action=vp_tr(f->update && f->update->checking?"Buscando…":"Buscar actualizaciones");
     if (f->app->active_screen==VP_SCREEN_SETTINGS && f->settings_detail && f->settings_section==VP_SETTINGS_APPEARANCE)
         action=f->settings_field==VP_UI_APPEARANCE_MOTION_SLOT?vp_tr("Activar / Desactivar"):
                f->settings_field==VP_UI_APPEARANCE_TEXT_COLOR_SLOT?vp_tr("Cambiar color"):vp_tr("Aplicar fondo");
@@ -1190,6 +1198,43 @@ static void information_popover(const VpUiFrame *f) {
         text(f,VP_TYPE_DESCRIPTION,r.x+14,r.y+30+(int)i*26,r.w-28,C(245,248,255,255),rows[i]);
 }
 
+static void update_dialog(const VpUiFrame *f) {
+    const VpUpdateView *u = f->update;
+    const VpRelease *r = u->release;
+    const unsigned white=C(243,247,255,255), blue=C(113,208,255,255), muted=C(185,200,226,255);
+    const char *title = vp_tr("Actualización disponible");
+    char line[160];
+    if (u->state == VP_UPDATE_BUSY) title = vp_tr("Actualizando VitaShelf");
+    if (u->state == VP_UPDATE_ERROR) title = vp_tr("No se pudo actualizar VitaShelf");
+    if (u->state == VP_UPDATE_SPACE) title = vp_tr("Espacio insuficiente en ux0:");
+    vita2d_draw_rectangle(0,0,960,544,C(5,11,28,190));
+    round_rect(108,48,744,446,20,C(12,19,40,255));
+    text(f,VP_TYPE_PAGE_TITLE,144,101,672,white,title);
+    snprintf(line,sizeof(line),"VitaShelf  %s  >  %s      /      %.1f MB",f->app_version,r->tag,r->size/1048576.0);
+    text(f,VP_TYPE_PAGE_SUBTITLE,144,137,672,blue,line);
+    if (u->state == VP_UPDATE_BUSY) {
+        snprintf(line,sizeof(line),"%s   %d%%",u->percent == 100 ? vp_tr("Verificando") : vp_tr("Descargando"),u->percent);
+        text(f,VP_TYPE_SETTINGS_ROW,144,243,672,white,line);
+        round_rect(144,266,672,12,6,C(40,56,86,255));
+        if (u->percent) vita2d_draw_rectangle(144,266,6.72f*u->percent,12,blue);
+        text(f,VP_TYPE_DESCRIPTION,144,326,672,muted,vp_tr("VitaShelf se reiniciará automáticamente."));
+        return;
+    }
+    for (int i=0; i<VP_UPDATE_ROWS && u->row+i<r->count; i++)
+        text(f,VP_TYPE_DESCRIPTION,144,189+29*i,612,white,r->lines[u->row+i]);
+    if (r->count>VP_UPDATE_ROWS) {
+        text(f,VP_TYPE_SETTINGS_ROW,782,212,36,u->row ? blue : muted,"▲");
+        text(f,VP_TYPE_SETTINGS_ROW,782,336,36,u->row+VP_UPDATE_ROWS<r->count ? blue : muted,"▼");
+    }
+    for (int i=0; i<2; i++) {
+        int x=224+i*272;
+        bool selected=i==u->choice;
+        const char *label=i ? vp_tr("Omitir") : (u->state==VP_UPDATE_OFFER ? vp_tr("Aceptar") : vp_tr("Reintentar"));
+        round_rect(x,406,240,56,12,selected ? blue : C(40,56,86,255));
+        vp_ui_text(f->font,VP_TYPE_SETTINGS_ROW,selected,x+78,441,158,selected ? C(12,19,40,255) : white,label);
+    }
+}
+
 void vp_ui_render(const VpUiFrame *f) {
     unsigned long long now=sceKernelGetProcessTimeWide();
     information_count=0;
@@ -1226,6 +1271,7 @@ void vp_ui_render(const VpUiFrame *f) {
         }
     }
     if (f->language_selector_active) language_selector(f);
+    if (f->update && f->update->state) update_dialog(f);
 }
 
 void vp_ui_shutdown(void) {
