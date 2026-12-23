@@ -124,6 +124,10 @@ if(DEFINED ENV{VITASDK})
   add_executable(update_helper src/vita/update_helper.c)
   target_link_libraries(update_helper vitashelflauncher_core SceAppMgr_stub SceSysmodule_stub ScePromoterUtil_stub_weak)
   vita_create_self(updater.self update_helper UNSAFE)
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/updater.sfo"
+    COMMAND vita-mksfoex -s TITLE_ID=VSHELFUPD -s APP_VER=01.00 "VitaShelf Updater" updater.sfo
+    VERBATIM)
+  add_custom_target(updater_metadata DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/updater.sfo")
   # Explicit inventory: every mapped system needs both its original logo and banner.
   # Only runtime resources are packaged; source vectors and previews stay in the repo.
   set(VP_BLUEGLASS_LOGOS
@@ -161,6 +165,7 @@ if(DEFINED ENV{VITASDK})
      NAME ${VITA_APP_NAME}
      FILE ${CMAKE_CURRENT_SOURCE_DIR}/themes/default/theme.ini assets/default/theme.ini
              ${CMAKE_CURRENT_BINARY_DIR}/updater.self updater.self
+             ${CMAKE_CURRENT_BINARY_DIR}/updater.sfo updater.sfo
              ${UPDATE_CA} update-ca.pem
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/icon0.png sce_sys/icon0.png
              ${CMAKE_CURRENT_SOURCE_DIR}/assets/livearea/template.xml sce_sys/livearea/contents/template.xml
@@ -186,7 +191,7 @@ if(DEFINED ENV{VITASDK})
             ${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/05-iniciar-descarga.wav assets/audio/05-iniciar-descarga.wav
             ${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/06-descarga-completa.wav assets/audio/06-descarga-completa.wav
              ${VP_BLUEGLASS_FILES})
-  add_dependencies(vitashelflauncher.vpk-vpk updater.self-self)
+  add_dependencies(vitashelflauncher.vpk-vpk updater.self-self updater_metadata)
 else()
   message(STATUS "VITASDK not set: only vitashelflauncher_core is configured")
 endif()

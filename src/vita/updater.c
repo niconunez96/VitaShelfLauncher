@@ -2,12 +2,17 @@
 #include "update_install.h"
 #include "update_log.h"
 #include "update_ca.h"
+#include "vita_titles.h"
+#include <psp2/promoterutil.h>
+#include <psp2/sysmodule.h>
 #include <curl/curl.h>
 #include <dirent.h>
 #include <malloc.h>
 #include <openssl/evp.h>
 #include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
+#include <psp2/kernel/processmgr.h>
+#include <sys/stat.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -167,22 +172,21 @@ cleanup:
     return ok;
 }
 
-static bool verified(void) {
+static bool file_digest(const char *path, char hex[65]) {
     unsigned char block[8192], digest[EVP_MAX_MD_SIZE];
-    char hex[65];
-    FILE *file = fopen(UPDATE_VPK, "rb");
+    FILE *file = fopen(path, "rb");
     if (!file) return false;
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
     bool ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) == 1;
     size_t n;
     while (ok && (n = fread(block, 1, sizeof(block), file)))
         ok = EVP_DigestUpdate(ctx, block, n) == 1;
-    ok = ok && !ferror(file) && EVP_DigestFinal_ex(ctx, digest, NULL) == 1;
+    ok = ok && !ferror(file) && ftell(file) > 0 && EVP_DigestFinal_ex(ctx, digest, NULL) == 1;
     EVP_MD_CTX_free(ctx);
     fclose(file);
     if (!ok) return false;
     for (int i = 0; i < 32; i++) snprintf(hex + 2*i, 3, "%02x", digest[i]);
-    return !strcmp(hex, release.digest);
+    return true;
 }
 
 static void clear_stage(const char *path, int depth) {
@@ -195,10 +199,104 @@ static void clear_stage(const char *path, int depth) {
         const char *name = entry->d_name;
         if (!strcmp(name, ".") || !strcmp(name, "..") || strpbrk(name, ":/\\")) continue;
         if (snprintf(child, sizeof(child), "%s/%s", path, name) >= (int)sizeof(child)) continue;
-        if (unlink(child)) clear_stage(child, depth + 1);
+        struct stat info;
+        if (stat(child, &info)) update_log("cleanup: stat failed errno=%d", errno);
+        else if (S_ISDIR(info.st_mode)) clear_stage(child, depth + 1);
+        else if (unlink(child)) update_log("cleanup: unlink failed errno=%d", errno);
     }
     closedir(dir);
-    rmdir(path);
+    if (rmdir(path)) update_log("cleanup: rmdir failed depth=%d errno=%d", depth, errno);
+}
+
+#define COMPANION "ux0:app/" UPDATE_HELPER_ID
+#define RECEIPT UPDATE_ROOT ".companion"
+
+static bool valid_metadata(const char *path, const char *id) {
+    unsigned char sfo[4096];
+    char version[6];
+    FILE *file = fopen(path, "rb");
+    if (!file) return false;
+    size_t n = fread(sfo, 1, sizeof(sfo), file);
+    bool valid = feof(file) && !ferror(file) && vp_package_sfo(sfo, n, id, version);
+    fclose(file);
+    update_log("package: expected=%s APP_VER=%s", id, valid ? version : "invalid");
+    return valid;
+}
+
+static bool companion_matches(const char *expected) {
+    char actual[65];
+    return valid_metadata(COMPANION "/sce_sys/param.sfo", UPDATE_HELPER_ID) &&
+           file_digest(COMPANION "/eboot.bin", actual) && !strcmp(expected, actual);
+}
+
+static bool change_companion(bool install) {
+    uint32_t args[] = {0x180000, UINT32_MAX, UINT32_MAX, 1, UINT32_MAX, UINT32_MAX};
+    int result = -1;
+    SceSysmoduleOpt output = {sizeof(output), &result, {-1, -1}};
+    int rc = sceSysmoduleLoadModuleInternalWithArg(SCE_SYSMODULE_INTERNAL_PAF, sizeof(args), args, &output);
+    update_log("companion: PAF rc=%#x result=%#x", (unsigned)rc, (unsigned)result);
+    if (rc < 0) return false;
+    rc = sceSysmoduleLoadModuleInternal(SCE_SYSMODULE_INTERNAL_PROMOTER_UTIL);
+    update_log("companion: promoter load rc=%#x", (unsigned)rc);
+    if (rc >= 0) {
+        rc = scePromoterUtilityInit();
+        update_log("companion: promoter init rc=%#x", (unsigned)rc);
+        if (rc == 0) {
+            ScePromoterUtilityImportParams params = {
+                .path = UPDATE_IMPORT, .titleid = UPDATE_HELPER_ID, .type = SCE_PKG_TYPE_VITA
+            };
+            rc = install ? scePromoterUtilityPromoteImport(&params) : scePromoterUtilityDeletePkg(UPDATE_HELPER_ID);
+            scePromoterUtilityExit();
+        }
+        sceSysmoduleUnloadModuleInternal(SCE_SYSMODULE_INTERNAL_PROMOTER_UTIL);
+    }
+    SceSysmoduleOpt unload = {0};
+    sceSysmoduleUnloadModuleInternalWithArg(SCE_SYSMODULE_INTERNAL_PAF, 0, NULL, &unload);
+    update_log("companion: %s rc=%#x", install ? "import" : "delete", (unsigned)rc);
+    return rc == 0;
+}
+
+/* The next release may bundle a different helper. Remember exactly what we installed. */
+static void cleanup_companion(void) {
+    char digest[65] = {0};
+    FILE *file = fopen(RECEIPT, "rb");
+    if (!file) return;
+    bool valid = fread(digest, 1, sizeof(digest), file) == 64 && !ferror(file);
+    fclose(file);
+    if (!valid || !companion_matches(digest)) {
+        update_log("companion: missing or changed; skipping deletion");
+        return;
+    }
+    if (change_companion(false)) remove(RECEIPT);
+}
+
+static bool prepare_companion(void) {
+    char expected[65];
+    struct stat info;
+    if (!file_digest("app0:updater.self", expected)) return false;
+    if (!stat(COMPANION, &info)) {
+        bool matches = companion_matches(expected);
+        update_log("companion: existing title %s", matches ? "matched" : "conflict");
+        return matches;
+    }
+    if (errno != ENOENT) {
+        update_log("companion: stat failed errno=%d", errno);
+        return false;
+    }
+    clear_stage(UPDATE_IMPORT, 0);
+    if (!vp_stage_companion() ||
+        !valid_metadata(UPDATE_IMPORT "/app/" UPDATE_HELPER_ID "/sce_sys/param.sfo", UPDATE_HELPER_ID)) {
+        clear_stage(UPDATE_IMPORT, 0);
+        return false;
+    }
+    FILE *file = fopen(RECEIPT, "wb");
+    if (!file) return false;
+    bool saved = fwrite(expected, 1, 64, file) == 64;
+    if (fclose(file) || !saved) return false;
+    bool ok = change_companion(true) && companion_matches(expected);
+    clear_stage(UPDATE_IMPORT, 0);
+    update_log("companion: installed identity and binary %s", ok ? "matched" : "verification failed");
+    return ok;
 }
 
 static VpUpdateState download(void) {
@@ -230,14 +328,16 @@ static VpUpdateState download(void) {
         ok = false;
     }
     if (ok) {
-        ok = verified();
+        char digest[65];
+        ok = file_digest(UPDATE_VPK, digest) && !strcmp(digest, release.digest);
         update_log("SHA256 verification %s", ok ? "passed" : "failed");
     }
     if (ok) {
-        ok = vp_stage_update();
+        ok = vp_stage_update() && valid_metadata(UPDATE_ROOT "/sce_sys/param.sfo", "VSHELF001");
         update_log("staging %s", ok ? "passed" : "failed");
     }
     remove(UPDATE_VPK);
+    if (ok) ok = prepare_companion();
     if (!ok) clear_stage(UPDATE_ROOT, 0);
     return ok ? VP_UPDATE_READY : VP_UPDATE_ERROR;
 }
@@ -278,6 +378,8 @@ static void start(bool install) {
 }
 
 const char *vp_update_init(void) {
+    (void)remove(UPDATE_PENDING);
+    cleanup_companion();
 #ifdef VP_UPDATE_PREVIEW
     static const char sample[] =
         "v0.24.0\n6291456\n10485760\n"
@@ -347,9 +449,14 @@ bool vp_update_poll(VpUpdateView *view, bool can_open, unsigned pressed, int tap
         view->row = 0;
         view->choice = 0;
         if (view->state == VP_UPDATE_READY) {
-            update_log("launching updater.self");
-            int rc = sceAppMgrLoadExec("app0:updater.self", NULL, NULL);
-            update_log("updater.self launch failed rc=%#x", (unsigned)rc);
+            FILE *pending = fopen(UPDATE_PENDING, "wb");
+            if (pending && !fclose(pending)) {
+                update_log("launching " UPDATE_HELPER_ID);
+                int rc = sceAppMgrLaunchAppByUri(0xfffff, "psgm:play?titleid=" UPDATE_HELPER_ID);
+                update_log("companion launch rc=%#x", (unsigned)rc);
+                if (rc >= 0) sceKernelExitProcess(0);
+            } else update_log("handoff marker failed errno=%d", errno);
+            (void)remove(UPDATE_PENDING);
             view->state = VP_UPDATE_ERROR; /* successful handoff never returns */
         }
         return true; /* never accept the input that opened the dialog */
