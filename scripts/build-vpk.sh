@@ -25,6 +25,8 @@ Options:
 Environment:
   VITASDK_IMAGE       Same as --image (default: vitasdk/vitasdk:2026.08).
   CMAKE_BUILD_TYPE    Same as --build-type.
+  VP_RELEASE_TAG      Release tag (vX.Y.Z). Derives Vita APP_VER as major.minor (00.23 for v0.23.4) and sets in-app version to the tag.
+  VP_VITA_VERSION     Explicit Vita APP_VER override (XX.YY).
 EOF
 }
 
@@ -74,7 +76,7 @@ mkdir -p "$root_dir/dist"
 relative_build_dir="${build_dir#"$root_dir"/}"
 docker_args=(--rm -e HOME=/tmp -v "$root_dir":/build -w /build)
 # Pass values by name only; the secret never appears in the command line or logs.
-for name in VP_IMAGE_SERVICE_KEY VP_IMAGE_SERVICE_KEY_ID VP_IMAGE_SERVICE_URL VP_UPDATE_PREVIEW; do
+for name in VP_IMAGE_SERVICE_KEY VP_IMAGE_SERVICE_KEY_ID VP_IMAGE_SERVICE_URL VP_RELEASE_TAG VP_VITA_VERSION VP_UPDATE_PREVIEW; do
     if [[ -n "${!name:-}" ]]; then
         docker_args+=("-e" "$name")
     fi
