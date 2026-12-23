@@ -1,17 +1,22 @@
 #include "updater.h"
 #include "update_install.h"
+#include "update_log.h"
+#include "update_ca.h"
 #include <curl/curl.h>
 #include <dirent.h>
+#include <malloc.h>
 #include <openssl/evp.h>
 #include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #define RELEASES "https://github.com/niconunez96/VitaShelfLauncher/releases/"
+#define UPDATE_CA_PATH "app0:update-ca.pem"
 static char current[32], manifest[17000];
 static VpRelease release;
 static atomic_int result, percent;
@@ -26,34 +31,139 @@ typedef struct {
 static size_t receive(char *data, size_t size, size_t count, void *opaque) {
     Transfer *t = opaque;
     size_t n = size * count;
-    if (n > t->limit - t->used) return 0;
+    if (n > t->limit - t->used) {
+        update_log("response exceeds limit=%lu used=%lu chunk=%lu", (unsigned long)t->limit,
+                   (unsigned long)t->used, (unsigned long)n);
+        return 0;
+    }
     if (t->file) {
-        if (fwrite(data, 1, n, t->file) != n) return 0;
+        if (fwrite(data, 1, n, t->file) != n) {
+            update_log("VPK write failed errno=%d", errno);
+            return 0;
+        }
         percent = (int)((t->used + n) * 100ULL / t->limit);
     } else {
-        if (memchr(data, 0, n)) return 0;
+        if (memchr(data, 0, n)) {
+            update_log("manifest contains NUL");
+            return 0;
+        }
         memcpy(manifest + t->used, data, n);
     }
     t->used += n;
     return n;
 }
 
+static void log_transfer(CURL *c, size_t bytes) {
+    long redirects = -1, verify = -1, os = -1;
+    double dns = -1, tcp = -1, tls = -1, total = -1;
+    char *url = NULL;
+    curl_easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &url);
+    curl_easy_getinfo(c, CURLINFO_REDIRECT_COUNT, &redirects);
+    curl_easy_getinfo(c, CURLINFO_SSL_VERIFYRESULT, &verify);
+    curl_easy_getinfo(c, CURLINFO_OS_ERRNO, &os);
+    curl_easy_getinfo(c, CURLINFO_NAMELOOKUP_TIME, &dns);
+    curl_easy_getinfo(c, CURLINFO_CONNECT_TIME, &tcp);
+    curl_easy_getinfo(c, CURLINFO_APPCONNECT_TIME, &tls);
+    curl_easy_getinfo(c, CURLINFO_TOTAL_TIME, &total);
+    /* Release redirects carry signed URLs. Only expose the host. */
+    const char *host = url && !strncmp(url, "https://", 8) ? url + 8 : "unknown";
+    size_t len = strcspn(host, "/?#");
+    if (len > 253 || len > strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")) {
+        host = "redacted";
+        len = strlen(host);
+    }
+    update_log("host=%.*s redirects=%ld bytes=%lu ssl_verify=%ld os_errno=%ld elapsed_ms dns=%ld tcp=%ld tls=%ld total=%ld",
+               (int)len, host, redirects, (unsigned long)bytes, verify, os, (long)(dns*1000), (long)(tcp*1000),
+               (long)(tls*1000), (long)(total*1000));
+}
+
+static void log_heap(const char *stage) {
+    struct mallinfo m = mallinfo();
+    update_log("ca-minimal %s arena=%lu used=%lu free_in_arena=%lu", stage,
+               (unsigned long)m.arena, (unsigned long)m.uordblks,
+               (unsigned long)m.fordblks);
+}
+
+static X509_STORE *read_ca(void) {
+    FILE *file = fopen(UPDATE_CA_PATH, "rb");
+    if (!file) {
+        update_log(UPDATE_CA_PATH " open failed errno=%d", errno);
+        return NULL;
+    }
+    long length = fseek(file, 0, SEEK_END) ? -1 : ftell(file);
+    if (length <= 0 || length > 1024 * 1024 || fseek(file, 0, SEEK_SET)) {
+        update_log("CA bundle invalid size or seek failed bytes=%ld errno=%d", length, errno);
+        fclose(file);
+        return NULL;
+    }
+    X509_STORE *store = X509_STORE_new();
+    CURLcode rc = store ? update_read_ca(file, store) : CURLE_OUT_OF_MEMORY;
+    if (rc != CURLE_OK) {
+        log_heap("CA-failure-before-cleanup");
+        CRYPTO_RWLOCK *probe = CRYPTO_THREAD_lock_new();
+        update_log("CA lock probe=%s", probe ? "ok" : "failed");
+        if (probe) CRYPTO_THREAD_lock_free(probe);
+    }
+    fclose(file);
+    if (rc != CURLE_OK) {
+        X509_STORE_free(store);
+        update_log("CA load failed curl=%d", (int)rc);
+        return NULL;
+    }
+    return store;
+}
+
 static bool fetch(const char *url, Transfer *t) {
+    char error[CURL_ERROR_SIZE] = {0};
+    long timeout = t->file ? 300L : 20L;
+    update_log("fetch %s connect_timeout=8s timeout=%lds", url, timeout);
     CURL *c = curl_easy_init();
     long status = 0;
-    if (!c) return false;
-    bool ok = curl_easy_setopt(c, CURLOPT_URL, url) == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_CAINFO, "app0:update-ca.pem") == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https") == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L) == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L) == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 8L) == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_TIMEOUT, t->file ? 300L : 20L) == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, receive) == CURLE_OK &&
-        curl_easy_setopt(c, CURLOPT_WRITEDATA, t) == CURLE_OK &&
-        curl_easy_perform(c) == CURLE_OK &&
-        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status) == CURLE_OK && status == 200;
+    if (!c) {
+        update_log("curl_easy_init failed");
+        return false;
+    }
+    log_heap("before-CA");
+    X509_STORE *store = read_ca();
+    log_heap("after-CA");
+    bool ok = false;
+    if (!store) goto cleanup;
+    CURLcode rc;
+#define SET_OPTION(key, value) do { \
+    rc = curl_easy_setopt(c, key, value); \
+    if (rc != CURLE_OK) { \
+        update_log(#key " failed curl=%d %s", (int)rc, curl_easy_strerror(rc)); \
+        goto cleanup; \
+    } \
+} while (0)
+    SET_OPTION(CURLOPT_ERRORBUFFER, error);
+    SET_OPTION(CURLOPT_URL, url);
+    SET_OPTION(CURLOPT_CAINFO, NULL);
+    SET_OPTION(CURLOPT_CAPATH, NULL);
+    SET_OPTION(CURLOPT_SSL_VERIFYPEER, 1L);
+    SET_OPTION(CURLOPT_SSL_VERIFYHOST, 2L);
+    SET_OPTION(CURLOPT_SSL_CTX_DATA, store);
+    SET_OPTION(CURLOPT_SSL_CTX_FUNCTION, update_import_ca);
+    SET_OPTION(CURLOPT_REDIR_PROTOCOLS_STR, "https");
+    SET_OPTION(CURLOPT_FOLLOWLOCATION, 1L);
+    SET_OPTION(CURLOPT_MAXREDIRS, 5L);
+    SET_OPTION(CURLOPT_CONNECTTIMEOUT, 8L);
+    SET_OPTION(CURLOPT_TIMEOUT, timeout);
+    SET_OPTION(CURLOPT_WRITEFUNCTION, receive);
+    SET_OPTION(CURLOPT_WRITEDATA, t);
+#undef SET_OPTION
+    rc = curl_easy_perform(c);
+    log_heap("after-transfer");
+    CURLcode info = curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
+    error[strcspn(error, "?\r\n")] = 0;
+    update_log("curl=%d %s detail=%s http=%ld getinfo=%d", (int)rc, curl_easy_strerror(rc),
+               strstr(error, "://") ? "[URL redacted]" : error, status, (int)info);
+    log_transfer(c, t->used);
+    ok = rc == CURLE_OK && info == CURLE_OK && status == 200;
+cleanup:
     curl_easy_cleanup(c);
+    X509_STORE_free(store);
+    log_heap("after-cleanup");
     return ok;
 }
 
@@ -96,28 +206,58 @@ static VpUpdateState download(void) {
     uint64_t total, available;
     clear_stage(UPDATE_ROOT, 0);
     remove(UPDATE_VPK);
-    if (sceAppMgrGetDevInfo("ux0:", &total, &available) < 0) return VP_UPDATE_ERROR;
-    if (available < release.size + release.expanded + 8ULL*1024*1024) return VP_UPDATE_SPACE;
+    int rc = sceAppMgrGetDevInfo("ux0:", &total, &available);
+    if (rc < 0) {
+        update_log("storage query failed rc=%#x", (unsigned)rc);
+        return VP_UPDATE_ERROR;
+    }
+    unsigned long long required = release.size + release.expanded + 8ULL*1024*1024;
+    update_log("storage available=%llu required=%llu expected_vpk=%u", (unsigned long long)available, required, release.size);
+    if (available < required) return VP_UPDATE_SPACE;
     snprintf(url, sizeof(url), RELEASES "download/%s/VitaShelfLauncher-%s.vpk", release.tag, release.tag);
     Transfer t = {fopen(UPDATE_VPK, "wb"), 0, release.size};
-    if (!t.file) return VP_UPDATE_ERROR;
+    if (!t.file) {
+        update_log("VPK open failed errno=%d", errno);
+        return VP_UPDATE_ERROR;
+    }
     bool ok = fetch(url, &t);
-    ok = fclose(t.file) == 0 && ok && t.used == release.size && verified() && vp_stage_update();
+    if (fclose(t.file)) {
+        update_log("VPK close failed errno=%d", errno);
+        ok = false;
+    }
+    if (ok && t.used != release.size) {
+        update_log("VPK size mismatch actual=%lu expected=%u", (unsigned long)t.used, release.size);
+        ok = false;
+    }
+    if (ok) {
+        ok = verified();
+        update_log("SHA256 verification %s", ok ? "passed" : "failed");
+    }
+    if (ok) {
+        ok = vp_stage_update();
+        update_log("staging %s", ok ? "passed" : "failed");
+    }
     remove(UPDATE_VPK);
     if (!ok) clear_stage(UPDATE_ROOT, 0);
     return ok ? VP_UPDATE_READY : VP_UPDATE_ERROR;
 }
 
 static void *worker(void *install) {
+    update_log("worker started: %s; %s", install ? "download" : "check", curl_version());
     if (install) result = download();
     else {
         Transfer t = {NULL, 0, sizeof(manifest)-1};
         if (fetch(RELEASES "latest/download/update.txt", &t)) {
             manifest[t.used] = '\0';
             check_status = vp_update_parse(&release, current, manifest);
-        }
-        if (check_status == VP_RELEASE_NEW)
+            if (release.invalid_field) update_log("manifest rejected field=%s", release.invalid_field);
+            else update_log("installed=%s remote=%s result=%s", current, release.tag,
+                            check_status == VP_RELEASE_NEW ? "new" : "current");
+        } else update_log("manifest fetch failed");
+        if (check_status == VP_RELEASE_NEW) {
             result = remove(UPDATE_FAILED) == 0 ? VP_UPDATE_ERROR : VP_UPDATE_OFFER;
+            if (result == VP_UPDATE_ERROR) update_log("previous install failure marker found");
+        }
     }
     running = false;
     return NULL;
@@ -128,8 +268,10 @@ static void start(bool install) {
     if (!install) check_status = VP_RELEASE_INVALID;
     running = true;
     percent = 0;
-    if (pthread_create(&thread, NULL, worker, install ? &release : NULL) == 0) pthread_detach(thread);
+    int rc = pthread_create(&thread, NULL, worker, install ? &release : NULL);
+    if (!rc) pthread_detach(thread);
     else {
+        update_log("pthread_create failed rc=%d install=%d", rc, install);
         if (install) result = VP_UPDATE_ERROR;
         running = false;
     }
@@ -153,13 +295,19 @@ const char *vp_update_init(void) {
     return "v0.23.0";
 #else
     FILE *file = fopen("app0:release.txt", "rb");
-    if (!file) return VP_APP_VERSION;
+    if (!file) {
+        update_log("startup: release.txt open failed errno=%d", errno);
+        return VP_APP_VERSION;
+    }
     size_t n = fread(current, 1, sizeof(current), file);
+    if (ferror(file)) update_log("release.txt read failed errno=%d", errno);
     fclose(file);
     if (!n || n == sizeof(current)) {
+        update_log("invalid release.txt length=%lu", (unsigned long)n);
         current[0] = '\0';
         return VP_APP_VERSION;
     }
+    update_log("startup check installed=%.*s", (int)strspn(current, "v0123456789."), current);
     start(false);
     return current;
 #endif
@@ -170,7 +318,11 @@ bool vp_update_idle(void) { return !running; }
 void vp_update_check(VpUpdateView *view) {
     if (view->checking || view->state) return;
     view->checking = true;
-    if (running || result) return; /* Join a startup check or its pending offer. */
+    if (running || result) {
+        update_log("settings: joining startup check or pending offer");
+        return;
+    }
+    update_log("settings check installed=%.*s", (int)strspn(current, "v0123456789."), current);
 #ifdef VP_UPDATE_PREVIEW
     result = VP_UPDATE_OFFER;
 #else
@@ -195,7 +347,9 @@ bool vp_update_poll(VpUpdateView *view, bool can_open, unsigned pressed, int tap
         view->row = 0;
         view->choice = 0;
         if (view->state == VP_UPDATE_READY) {
-            sceAppMgrLoadExec("app0:updater.self", NULL, NULL);
+            update_log("launching updater.self");
+            int rc = sceAppMgrLoadExec("app0:updater.self", NULL, NULL);
+            update_log("updater.self launch failed rc=%#x", (unsigned)rc);
             view->state = VP_UPDATE_ERROR; /* successful handoff never returns */
         }
         return true; /* never accept the input that opened the dialog */

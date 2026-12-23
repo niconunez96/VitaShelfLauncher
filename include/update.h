@@ -4,6 +4,7 @@
 
 #define VP_UPDATE_ROWS 7
 typedef struct {
+    const char *invalid_field;
     char tag[32], digest[65];
     unsigned size, expanded;
     int count;
