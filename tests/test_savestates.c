@@ -20,6 +20,8 @@ static void capabilities(void) {
     assert(support.backend==VP_SYNC_BACKEND_DSVITA && support.saves && support.states);
     strcpy(item.platform,"n3ds"); support=vp_sync_support(&item,&config);
     assert(support.backend==VP_SYNC_BACKEND_AZAHAR && support.saves && support.states);
+    assert(vp_launch_config_set(&config,"rom.7","AZAHMH4UB"));
+    assert(vp_sync_support(&item,&config).backend==VP_SYNC_BACKEND_AZAHAR);
     assert(vp_launch_config_set(&config,"rom.7","DSVITA000"));
     assert(vp_sync_support(&item,&config).backend==VP_SYNC_BACKEND_NONE);
     strcpy(item.platform,"nds"); assert(vp_sync_support(&item,&config).states);

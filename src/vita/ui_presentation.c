@@ -430,7 +430,7 @@ int vp_ui_touch_library_panel_row(float progress, int x, int y,
     for (slot = 0; slot < rows; ++slot) {
         VpUiRect r = modal == VP_LIBRARY_MODAL_ADD || modal == VP_LIBRARY_MODAL_FOLDER
                          ? vp_ui_picker_row((size_t)slot,progress)
-                         : modal == VP_LIBRARY_MODAL_CORES
+                         : modal == VP_LIBRARY_MODAL_CORES || modal == VP_LIBRARY_MODAL_3DS
                          ? vp_ui_library_panel_core_row((size_t)slot, progress)
                          : vp_ui_library_panel_row((size_t)slot, progress);
         if (inside(r, x, y)) return slot;

@@ -161,10 +161,11 @@ static int library_modal_rows(void) {
     if (library_modal == VP_LIBRARY_MODAL_NONE) return 0;
     if (library_modal == VP_LIBRARY_MODAL_ACTIONS) {
         const VpItem *item=app.selected_item<app.catalog.count?&app.catalog.items[app.selected_item]:NULL;
-        return (item && vp_platform_is_arcade(item->platform)
+        return (item && (vp_platform_is_arcade(item->platform) || vp_platform_is_n3ds(item->platform))
                    ? VP_LIBRARY_ACTIONS_ARCADE_ROWS : VP_LIBRARY_ACTIONS_ROWS)+item_has_savestates(item);
     }
     if (library_modal == VP_LIBRARY_MODAL_CORES) return (int)vp_arcade_core_count();
+    if (library_modal == VP_LIBRARY_MODAL_3DS) return (int)vp_3ds_emulator_count();
     if (library_modal==VP_LIBRARY_MODAL_ADD) return (int)missing_count;
     if (library_modal==VP_LIBRARY_MODAL_FOLDER) return (int)browser.count;
     if (library_modal==VP_LIBRARY_MODAL_REMOVE) return 2;
@@ -2823,6 +2824,11 @@ static void activate_selected(VpApp *app) {
                     show_notification(app, "Instala Azahar Vita (AZAHARPSV) para abrir juegos 3DS");
                     return;
                 }
+            } else if (!strcmp(profile->titleid, "AZAHMH4UB")) {
+                if (!vp_vita_app_installed(profile->titleid)) {
+                    show_notification(app, "Instala Azahar MH4U (AZAHMH4UB) para abrir juegos 3DS");
+                    return;
+                }
             }
         }
         if (!vp_build_launch_uri(profile, item->launch_target, uri, sizeof(uri))) {
@@ -3127,18 +3133,30 @@ static void close_library_modal(void) {
     library_modal_opened_at = 0;
 }
 
-static size_t arcade_core_index(const VpItem *item) {
+static size_t launch_choice_index(const VpItem *item) {
     char key[VP_TEXT];
-    const VpLaunchProfile *profile;
-    const char *path;
+    const VpLaunchProfile *profile = NULL;
+    const char *value;
     size_t index;
-    if (item == NULL || !vp_rom_launch_key(item, key, sizeof(key))) return 0;
-    profile = vp_launch_config_find(&launch_config, key);
-    path = profile != NULL ? profile->core : vp_platform_default_core(item->platform);
-    if (path == NULL || path[0] == '\0') return 0;
+    if (item == NULL) return 0;
+    if (vp_rom_launch_key(item, key, sizeof(key)))
+        profile = vp_launch_config_find(&launch_config, key);
+    if (profile == NULL) profile = vp_launch_config_find(&launch_config, item->platform);
+    if (vp_platform_is_n3ds(item->platform)) {
+        value = profile != NULL ? profile->titleid : "AZAHARPSV";
+        for (index = 0; index < vp_3ds_emulator_count(); index++) {
+            const Vp3dsEmulator *emulator = vp_3ds_emulator(index);
+            if (emulator != NULL && strcmp(emulator->titleid, value) == 0) return index;
+        }
+        return 0;
+    }
+    if (profile == NULL && vp_platform_is_arcade(item->platform))
+        profile = vp_launch_config_find(&launch_config, "arcade");
+    value = profile != NULL ? profile->core : vp_platform_default_core(item->platform);
+    if (value == NULL || value[0] == '\0') return 0;
     for (index = 0; index < vp_arcade_core_count(); index++) {
         const VpArcadeCore *core = vp_arcade_core(index);
-        if (core != NULL && strcmp(core->core, path) == 0) return index;
+        if (core != NULL && strcmp(core->core, value) == 0) return index;
     }
     return 0;
 }
@@ -3146,8 +3164,9 @@ static size_t arcade_core_index(const VpItem *item) {
 static void open_library_modal(VpLibraryModal modal) {
     if (modal==VP_LIBRARY_MODAL_PLATFORM) folder_system=vp_folder_system(library_platform_slug());
     library_modal = modal;
-    library_modal_row = modal == VP_LIBRARY_MODAL_CORES && app.selected_item < app.catalog.count
-                            ? arcade_core_index(&app.catalog.items[app.selected_item]) : 0;
+    library_modal_row = (modal == VP_LIBRARY_MODAL_CORES || modal == VP_LIBRARY_MODAL_3DS) &&
+                            app.selected_item < app.catalog.count
+                            ? launch_choice_index(&app.catalog.items[app.selected_item]) : 0;
     library_modal_opened_at = sceKernelGetProcessTimeWide();
 }
 
@@ -3262,7 +3281,7 @@ static void handle_library_modal_input(unsigned int pressed) {
         vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
     }
     if (pressed & SCE_CTRL_CIRCLE) {
-        if (library_modal == VP_LIBRARY_MODAL_CORES) {
+        if (library_modal == VP_LIBRARY_MODAL_CORES || library_modal == VP_LIBRARY_MODAL_3DS) {
             open_library_modal(VP_LIBRARY_MODAL_ACTIONS);
             library_modal_row = 2;
             vp_ui_audio_play(VP_UI_SOUND_BACK);
@@ -3312,8 +3331,10 @@ static void handle_library_modal_input(unsigned int pressed) {
         }
         if (library_modal_row == 0) vp_item_toggle_favorite(item);
         else if (library_modal_row == 1) vp_item_toggle_hidden(item);
-        else if (library_modal_row == 2 && vp_platform_is_arcade(item->platform)) {
-            open_library_modal(VP_LIBRARY_MODAL_CORES);
+        else if (library_modal_row == 2 &&
+                 (vp_platform_is_arcade(item->platform) || vp_platform_is_n3ds(item->platform))) {
+            open_library_modal(vp_platform_is_n3ds(item->platform) ? VP_LIBRARY_MODAL_3DS
+                                                                    : VP_LIBRARY_MODAL_CORES);
             vp_ui_audio_play(VP_UI_SOUND_ENTER);
             return;
         }
@@ -3343,6 +3364,31 @@ static void handle_library_modal_input(unsigned int pressed) {
                 show_notification(&app, "Núcleo arcade: %s", core->label);
             else
                 show_notification(&app, "No se pudo guardar el núcleo arcade");
+        }
+        close_library_modal();
+        vp_ui_audio_play(VP_UI_SOUND_ENTER);
+        return;
+    } else if (library_modal == VP_LIBRARY_MODAL_3DS) {
+        VpItem *item = app.selected_item < app.catalog.count ?
+                        &app.catalog.items[app.selected_item] : NULL;
+        const Vp3dsEmulator *emulator = vp_3ds_emulator(library_modal_row);
+        char key[VP_TEXT];
+        if (visible_count_cache == 0 || item == NULL || emulator == NULL ||
+            !vp_rom_launch_key(item, key, sizeof(key))) {
+            close_library_modal();
+            return;
+        }
+        if (emulator->titleid[0] == '\0') {
+            (void)vp_launch_config_remove(&launch_config, key);
+            if (!save_romm_config())
+                show_notification(&app, "No se pudo guardar el emulador 3DS");
+            else
+                show_notification(&app, "Emulador 3DS: automático");
+        } else {
+            if (vp_launch_config_set(&launch_config, key, emulator->titleid) && save_romm_config())
+                show_notification(&app, "Emulador 3DS: %s", emulator->label);
+            else
+                show_notification(&app, "No se pudo guardar el emulador 3DS");
         }
         close_library_modal();
         vp_ui_audio_play(VP_UI_SOUND_ENTER);

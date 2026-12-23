@@ -241,6 +241,53 @@ int main(int argc,char **argv) {
         strcpy(app.catalog.items[1].platform,"snes"); library_modal=VP_LIBRARY_MODAL_ACTIONS;
         assert(library_modal_rows()==3);
         puts("arcade-cores: PASS");
+    } else if (!strcmp(argv[1],"3ds-emulators")) {
+        size_t index; int before; const VpLaunchProfile *profile;
+        app.library_level=VP_LEVEL_ROMS; strcpy(app.active_platform,"n3ds");
+        strcpy(app.catalog.items[1].platform,"n3ds"); strcpy(app.catalog.items[1].fs_name,"MH4U.3ds");
+        app.selected_item=1; refresh_catalog_view_cache(&app); assert(visible_count_cache==1);
+        library_modal=VP_LIBRARY_MODAL_ACTIONS; library_modal_row=2;
+        assert(library_modal_rows()==4);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_3DS && library_modal_row==1);
+        handle_library_modal_input(SCE_CTRL_CIRCLE);
+        assert(library_modal==VP_LIBRARY_MODAL_ACTIONS && library_modal_row==2);
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_3DS && library_modal_row==1);
+        for (index=0; index<vp_3ds_emulator_count(); index++) {
+            const Vp3dsEmulator *emulator=vp_3ds_emulator(index);
+            if (emulator && !strcmp(emulator->id,"azahar-mh4u")) break;
+        }
+        assert(index<vp_3ds_emulator_count()); before=config_saves; library_modal_row=index;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_NONE && config_saves==before+1);
+        profile=vp_launch_config_find(&launch_config,"rom.7");
+        assert(profile && !strcmp(profile->titleid,"AZAHMH4UB") && profile->core[0]=='\0');
+        library_modal=VP_LIBRARY_MODAL_ACTIONS; library_modal_row=2;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_3DS && library_modal_row==index);
+        library_modal_row=0; before=config_saves;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_NONE && config_saves==before+1);
+        assert(vp_launch_config_find(&launch_config,"rom.7")==NULL);
+        strcpy(app.catalog.items[1].platform,"snes"); library_modal=VP_LIBRARY_MODAL_ACTIONS;
+        assert(library_modal_rows()==3);
+        puts("3ds-emulators: PASS");
+    } else if (!strcmp(argv[1],"3ds-platform-default")) {
+        size_t index;
+        assert(vp_launch_config_set(&launch_config,"n3ds","AZAHMH4UB"));
+        app.library_level=VP_LEVEL_ROMS; strcpy(app.active_platform,"n3ds");
+        strcpy(app.catalog.items[1].platform,"n3ds"); strcpy(app.catalog.items[1].fs_name,"MH4U.3ds");
+        app.selected_item=1; refresh_catalog_view_cache(&app); assert(visible_count_cache==1);
+        library_modal=VP_LIBRARY_MODAL_ACTIONS; library_modal_row=2;
+        handle_library_modal_input(SCE_CTRL_CROSS);
+        assert(library_modal==VP_LIBRARY_MODAL_3DS);
+        for (index=0; index<vp_3ds_emulator_count(); index++) {
+            const Vp3dsEmulator *emulator=vp_3ds_emulator(index);
+            if (emulator && !strcmp(emulator->id,"azahar-mh4u")) break;
+        }
+        assert(index<vp_3ds_emulator_count() && library_modal_row==index);
+        puts("3ds-platform-default: PASS");
     } else if (!strcmp(argv[1],"savestate-actions")) {
         app.library_level=VP_LEVEL_ROMS; strcpy(app.active_platform,"snes"); app.selected_item=1;
         app.catalog.items[1].installed=true; app.catalog.items[1].kind=VP_KIND_ROM;
@@ -353,7 +400,7 @@ class LibraryStateTests(unittest.TestCase):
             "static int library_modal_rows(", "static bool write_library_preference_line(",
             "static bool save_library_preferences(", "static bool load_library_preferences(",
             "static void refresh_catalog_view_cache(", "static void close_library_modal(",
-            "static size_t arcade_core_index(", "static void open_library_modal(",
+            "static size_t launch_choice_index(", "static void open_library_modal(",
             "static void browse_folder(", "static void save_folder(", "static size_t picker_first(",
             "static void persist_library_preferences(",
             "static void handle_library_modal_input("))
@@ -417,6 +464,12 @@ class LibraryStateTests(unittest.TestCase):
 
     def test_arcade_core_picker_persists_and_clears_override(self):
         self.assertEqual(self.run_case("arcade-cores"), "arcade-cores: PASS\n")
+
+    def test_3ds_emulator_picker_persists_and_clears_override(self):
+        self.assertEqual(self.run_case("3ds-emulators"), "3ds-emulators: PASS\n")
+
+    def test_3ds_platform_default_is_highlighted(self):
+        self.assertEqual(self.run_case("3ds-platform-default"), "3ds-platform-default: PASS\n")
 
     def test_download_completion_updates_filters(self):
         self.assertEqual(self.run_case("download"), "groups=3 installed=1\n")

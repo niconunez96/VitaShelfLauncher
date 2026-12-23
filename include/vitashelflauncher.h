@@ -234,6 +234,13 @@ typedef struct {
     const char *core;
 } VpArcadeCore;
 
+/* An Azahar VPK available for 3DS ROMs. The empty titleid means "no override". */
+typedef struct {
+    const char *id;
+    const char *label;
+    const char *titleid;
+} Vp3dsEmulator;
+
 typedef struct {
     VpLaunchProfile profiles[VP_MAX_LAUNCH_PROFILES];
     size_t count;
@@ -335,6 +342,8 @@ const VpLaunchProfile *vp_launch_config_find(const VpLaunchConfig *config,
 bool vp_platform_is_arcade(const char *platform);
 size_t vp_arcade_core_count(void);
 const VpArcadeCore *vp_arcade_core(size_t index);
+size_t vp_3ds_emulator_count(void);
+const Vp3dsEmulator *vp_3ds_emulator(size_t index);
 const char *vp_platform_default_core(const char *platform);
 bool vp_rom_launch_key(const VpItem *item, char *destination, size_t capacity);
 bool vp_item_extension(const VpItem *item, char *destination, size_t capacity);
@@ -342,6 +351,7 @@ bool vp_item_download_path(const VpItem *item, const char *directory,
                            char *destination, size_t capacity);
 bool vp_platform_is_psp(const char *platform);
 bool vp_platform_is_nds(const char *platform);
+bool vp_platform_is_n3ds(const char *platform);
 bool vp_item_psp_image_path(const VpItem *item, const char *psp_root,
                             const char *extension, char *destination, size_t capacity);
 bool vp_item_nds_rom_path(const VpItem *item, const char *nds_root,
