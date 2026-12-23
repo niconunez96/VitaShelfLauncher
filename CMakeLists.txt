@@ -106,7 +106,21 @@ if(DEFINED ENV{VITASDK})
   configure_file("$ENV{VITASDK}/arm-vita-eabi/ssl/openssl.cnf"
     "${CMAKE_CURRENT_BINARY_DIR}/openssl.cnf" COPYONLY)
   vita_create_self(eboot.bin vitashelflauncher UNSAFE)
-  find_file(UPDATE_CA ca-certificates.crt PATHS /etc/ssl/certs NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  # Limit simultaneous X509 objects on Vita. Recheck both GitHub and
+  # release-assets.githubusercontent.com when their issuer chains change.
+  set(UPDATE_CA "${CMAKE_CURRENT_BINARY_DIR}/update-ca.pem")
+  set(update_roots "")
+  foreach(root IN ITEMS Sectigo_Public_Server_Authentication_Root_E46
+                        Sectigo_Public_Server_Authentication_Root_R46
+                        USERTrust_ECC_Certification_Authority
+                        USERTrust_RSA_Certification_Authority
+                        ISRG_Root_X1 ISRG_Root_X2)
+    set(pem "/etc/ssl/certs/${root}.pem")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pem}")
+    file(READ "${pem}" cert)
+    string(APPEND update_roots "${cert}\n")
+  endforeach()
+  file(WRITE "${UPDATE_CA}" "${update_roots}")
   add_executable(update_helper src/vita/update_helper.c)
   target_link_libraries(update_helper vitashelflauncher_core SceAppMgr_stub SceSysmodule_stub ScePromoterUtil_stub_weak)
   vita_create_self(updater.self update_helper UNSAFE)

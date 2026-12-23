@@ -38,10 +38,18 @@ VpReleaseStatus vp_update_parse(VpRelease *r, const char *current, const char *m
     const char *p = manifest;
     unsigned old[3], next[3];
     memset(r, 0, sizeof(*r));
-    if (!version(&current, old, '\0') || !version(&p, next, '\n')) return VP_RELEASE_INVALID;
+    r->invalid_field = "installed_version";
+    if (!version(&current, old, '\0')) return VP_RELEASE_INVALID;
+    r->invalid_field = "release_tag";
+    if (!version(&p, next, '\n')) return VP_RELEASE_INVALID;
     memcpy(r->tag, manifest, (size_t)(p - manifest - 1));
-    if (!number(&p, &r->size, '\n') || !r->size || !number(&p, &r->expanded, '\n') || !r->expanded ||
-        strspn(p, "0123456789abcdef") != 64 || p[64] != '\n') return VP_RELEASE_INVALID;
+    r->invalid_field = "vpk_size";
+    if (!number(&p, &r->size, '\n') || !r->size) return VP_RELEASE_INVALID;
+    r->invalid_field = "expanded_size";
+    if (!number(&p, &r->expanded, '\n') || !r->expanded) return VP_RELEASE_INVALID;
+    r->invalid_field = "sha256";
+    if (strspn(p, "0123456789abcdef") != 64 || p[64] != '\n') return VP_RELEASE_INVALID;
+    r->invalid_field = NULL;
     int i = 0;
     while (i < 3 && old[i] == next[i]) i++;
     if (i == 3 || old[i] > next[i]) return VP_RELEASE_CURRENT;
