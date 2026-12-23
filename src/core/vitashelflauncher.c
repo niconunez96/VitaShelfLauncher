@@ -974,6 +974,14 @@ bool vp_platform_is_nds(const char *platform) {
            vp_compare_ci(platform, "nintendo-ds") == 0;
 }
 
+bool vp_platform_is_n3ds(const char *platform) {
+    if (platform == NULL) return false;
+    return vp_compare_ci(platform, "3ds") == 0 ||
+           vp_compare_ci(platform, "n3ds") == 0 ||
+           vp_compare_ci(platform, "nintendo-3ds") == 0 ||
+           vp_compare_ci(platform, "nintendo 3ds") == 0;
+}
+
 bool vp_platform_is_arcade(const char *platform) {
     static const char *const slugs[] = {
         "arcade", "neogeo", "neo-geo", "mame", "mame-advmame", "advmame",
@@ -1127,6 +1135,20 @@ size_t vp_arcade_core_count(void) {
 
 const VpArcadeCore *vp_arcade_core(size_t index) {
     return index < vp_arcade_core_count() ? &vp_arcade_cores[index] : NULL;
+}
+
+static const Vp3dsEmulator vp_3ds_emulators[] = {
+    {"auto", "Automático", ""},
+    {"azahar", "Azahar (AZAHARPSV)", "AZAHARPSV"},
+    {"azahar-mh4u", "Azahar MH4U (AZAHMH4UB)", "AZAHMH4UB"}
+};
+
+size_t vp_3ds_emulator_count(void) {
+    return sizeof(vp_3ds_emulators) / sizeof(vp_3ds_emulators[0]);
+}
+
+const Vp3dsEmulator *vp_3ds_emulator(size_t index) {
+    return index < vp_3ds_emulator_count() ? &vp_3ds_emulators[index] : NULL;
 }
 
 const char *vp_platform_default_core(const char *platform) {

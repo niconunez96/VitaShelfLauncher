@@ -471,9 +471,8 @@ VpSyncSupport vp_sync_support(const VpItem *item,const VpLaunchConfig *config) {
     if (!profile) return out;
     if (!strcmp(profile->titleid,"DSVITA000") && vp_platform_is_nds(item->platform))
         out.backend=VP_SYNC_BACKEND_DSVITA;
-    else if (!strcmp(profile->titleid,"AZAHARPSV") &&
-        (equal(item->platform,"3ds") || equal(item->platform,"n3ds") ||
-         equal(item->platform,"nintendo-3ds") || equal(item->platform,"nintendo 3ds")))
+    else if ((!strcmp(profile->titleid,"AZAHARPSV") || !strcmp(profile->titleid,"AZAHMH4UB")) &&
+        vp_platform_is_n3ds(item->platform))
         out.backend=VP_SYNC_BACKEND_AZAHAR;
     else if (!strcmp(profile->titleid,"RETROVITA") && (core=core_find(profile->core))) {
         out.backend=VP_SYNC_BACKEND_RETROARCH; out.states=true;

@@ -456,6 +456,10 @@ int main(void) {
             assert(vp_ui_touch_library_panel_row(1.f,r.x,r.y,VP_LIBRARY_MODAL_CORES,
                                                  (int)presentation_core_count())==(int)row);
         }
+        for (size_t row=0;row<3;row++) {
+            VpUiRect r=vp_ui_library_panel_core_row(row,1.f);
+            assert(vp_ui_touch_library_panel_row(1.f,r.x,r.y,VP_LIBRARY_MODAL_3DS,3)==(int)row);
+        }
     }
     assert(vp_ui_touch_back(613,513));
     assert(!vp_ui_touch_back(599,513));

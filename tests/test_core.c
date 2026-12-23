@@ -791,6 +791,39 @@ static void test_launch_profiles(void) {
     assert(!vp_launch_config_set(&config, "snes", ""));
     assert(!vp_build_launch_uri(profile, "ux0:data/vitashelflauncher/downloads/nds/metroid_7.nds", uri, 16));
 
+    assert(vp_platform_is_n3ds("3ds") && vp_platform_is_n3ds("N3DS") &&
+           vp_platform_is_n3ds("nintendo-3ds") && vp_platform_is_n3ds("nintendo 3ds"));
+    assert(!vp_platform_is_n3ds("nds") && !vp_platform_is_n3ds(NULL));
+    assert(vp_3ds_emulator_count() >= 3);
+    assert(vp_3ds_emulator(0) != NULL && vp_3ds_emulator(0)->titleid[0] == '\0');
+    assert(vp_3ds_emulator(vp_3ds_emulator_count()) == NULL);
+    {
+        bool has_azahar = false, has_mh4u = false;
+        for (size_t i = 0; i < vp_3ds_emulator_count(); i++) {
+            const Vp3dsEmulator *emulator = vp_3ds_emulator(i);
+            assert(emulator != NULL && emulator->id[0] && emulator->label[0]);
+            if (!strcmp(emulator->titleid, "AZAHARPSV")) has_azahar = true;
+            if (!strcmp(emulator->titleid, "AZAHMH4UB")) has_mh4u = true;
+        }
+        assert(has_azahar && has_mh4u);
+    }
+    {
+        VpItem rom;
+        char key[VP_TEXT];
+        memset(&rom, 0, sizeof(rom));
+        (void)snprintf(rom.id, sizeof(rom.id), "%s", "romm:77");
+        (void)snprintf(rom.remote_id, sizeof(rom.remote_id), "%s", "77");
+        assert(vp_rom_launch_key(&rom, key, sizeof(key)) && strcmp(key, "rom.77") == 0);
+        assert(vp_launch_config_set(&config, key, "AZAHMH4UB"));
+        profile = vp_launch_config_find(&config, key);
+        assert(profile != NULL && strcmp(profile->titleid, "AZAHMH4UB") == 0 &&
+               profile->core[0] == '\0');
+        assert(vp_build_launch_uri(profile, "ux0:data/azahar/roms/MH4U.3ds", uri, sizeof(uri)));
+        assert(strcmp(uri, "psgm:play?titleid=AZAHMH4UB&param=ux0:data/azahar/roms/MH4U.3ds") == 0);
+        assert(vp_launch_config_remove(&config, key));
+        assert(vp_launch_config_find(&config, key) == NULL);
+    }
+
     /* Arcade cores are offered locally; the Auto entry clears the per-ROM override. */
     assert(vp_arcade_core_count() > 1);
     assert(vp_arcade_core(0) != NULL && vp_arcade_core(0)->core[0] == '\0');

@@ -996,15 +996,19 @@ static void render_library_modal(const VpUiFrame *f) {
     const VpItem *item=f->visible_count && f->app->selected_item<f->app->catalog.count?
         &f->app->catalog.items[f->app->selected_item]:NULL;
     bool arcade=item!=NULL && vp_platform_is_arcade(item->platform);
+    bool n3ds=item!=NULL && vp_platform_is_n3ds(item->platform);
+    bool choice=arcade||n3ds;
     /* Main computed these rows with the effective per-ROM launch capabilities. */
-    bool states=item && f->library_modal_rows>(arcade?VP_LIBRARY_ACTIONS_ARCADE_ROWS:VP_LIBRARY_ACTIONS_ROWS);
+    bool states=item && f->library_modal_rows>(choice?VP_LIBRARY_ACTIONS_ARCADE_ROWS:VP_LIBRARY_ACTIONS_ROWS);
     const char *title=vp_tr(f->library_modal==VP_LIBRARY_MODAL_ACTIONS?"Acciones del juego":
         f->library_modal==VP_LIBRARY_MODAL_ADD?"Añadir plataforma":
         f->library_modal==VP_LIBRARY_MODAL_FOLDER?"Seleccionar carpeta":
         f->library_modal==VP_LIBRARY_MODAL_REMOVE?"¿Quitar ruta?":
         f->library_modal==VP_LIBRARY_MODAL_CORES?"Núcleo arcade":
+        f->library_modal==VP_LIBRARY_MODAL_3DS?"Emulador 3DS":
         f->library_modal==VP_LIBRARY_MODAL_PLATFORM?"Opciones de plataforma":"Filtros de biblioteca");
-    const char *close_label=vp_tr(f->library_modal==VP_LIBRARY_MODAL_CORES?"Volver":"Cerrar");
+    const char *close_label=vp_tr((f->library_modal==VP_LIBRARY_MODAL_CORES ||
+                                   f->library_modal==VP_LIBRARY_MODAL_3DS)?"Volver":"Cerrar");
     const unsigned int primary=C(243,247,255,255),secondary=C(185,200,226,255);
     const int hint_y=card.y+card.h-38;
     int rows;
@@ -1042,10 +1046,10 @@ static void render_library_modal(const VpUiFrame *f) {
     if ((f->library_modal==VP_LIBRARY_MODAL_PLATFORM || f->library_modal==VP_LIBRARY_MODAL_REMOVE) && f->folder_path)
         text(f,VP_TYPE_FOOTER,card.x+24,card.y+82,card.w-48,secondary,f->folder_path);
     rows=f->library_modal_rows>0?f->library_modal_rows:
-        f->library_modal==VP_LIBRARY_MODAL_ACTIONS?VP_LIBRARY_ACTIONS_ROWS:
+        f->library_modal==VP_LIBRARY_MODAL_ACTIONS?(choice?VP_LIBRARY_ACTIONS_ARCADE_ROWS:VP_LIBRARY_ACTIONS_ROWS):
         f->library_modal==VP_LIBRARY_MODAL_PLATFORM?VP_LIBRARY_PLATFORM_ROWS:VP_LIBRARY_FILTERS_ROWS;
     for (index=0;index<rows;index++) {
-        VpUiRect r=f->library_modal==VP_LIBRARY_MODAL_CORES
+        VpUiRect r=(f->library_modal==VP_LIBRARY_MODAL_CORES || f->library_modal==VP_LIBRARY_MODAL_3DS)
             ? vp_ui_library_panel_core_row((size_t)index,f->library_modal_progress)
             : vp_ui_library_panel_row((size_t)index,f->library_modal_progress);
         bool selected=(size_t)index==f->library_modal_row;
@@ -1054,11 +1058,15 @@ static void render_library_modal(const VpUiFrame *f) {
             if (index==0) label=item && item->favorite?actions[0]:actions[1];
             else if (index==1) label=item && item->hidden?actions[3]:actions[2];
             else if (index==2 && arcade) label=vp_tr("Núcleo arcade…");
+            else if (index==2 && n3ds) label=vp_tr("Emulador 3DS…");
             else if (states && index==rows-2) label=vp_tr("Partidas y estados…");
             else label=actions[4];
         } else if (f->library_modal==VP_LIBRARY_MODAL_CORES) {
             const VpArcadeCore *core=vp_arcade_core((size_t)index);
             label=core!=NULL?core->label:vp_tr("Automático");
+        } else if (f->library_modal==VP_LIBRARY_MODAL_3DS) {
+            const Vp3dsEmulator *emulator=vp_3ds_emulator((size_t)index);
+            label=emulator!=NULL?emulator->label:vp_tr("Automático");
         } else if (f->library_modal==VP_LIBRARY_MODAL_REMOVE) {
             label=index==0?"Cancelar":"Quitar ruta personalizada";
         } else if (f->library_modal==VP_LIBRARY_MODAL_PLATFORM) {
