@@ -31,6 +31,7 @@
 #include "library_preferences.h"
 #include "vita_thread_priority.h"
 #include "local_library.h"
+#include "vita_stores.h"
 #include "rom_folders.h"
 #include "integrations.h"
 #include "image_service_auth.h"
@@ -127,6 +128,10 @@ static size_t information_item;
 static VpUiRect information_anchor;
 static size_t library_modal_row;
 static unsigned long long library_modal_opened_at;
+static VpStoreList store_list;
+static size_t store_selection, store_start;
+static bool stores_dirty=true, store_icons_dirty;
+static vita2d_texture *store_icons[VP_MAX_KNOWN_STORES];
 static float library_modal_progress(void);
 static VpStateScreen state_screen;
 static VpItem state_item;
@@ -1626,7 +1631,7 @@ static void background_job_poll(VpApp *app) {
             (void)load_library_preferences(app);
             app->library_level=VP_LEVEL_PLATFORMS;
             app->selected_platform=0; app->selected_item=0; app->active_platform[0]=0;
-            catalog_view_cache_dirty=true; cover_cache_dirty=true;
+            catalog_view_cache_dirty=true; cover_cache_dirty=true; stores_dirty=true;
             if (omitted) show_notification(app,"Límite de biblioteca: %u juegos omitidos",(unsigned)omitted);
         }
         (void)start_next_download();
@@ -2879,6 +2884,26 @@ static void activate_selected(VpApp *app) {
     (void)snprintf(app->notice, sizeof(app->notice), "Este elemento no tiene un archivo ejecutable");
 }
 
+static void refresh_store_list(void) {
+    vp_installed_stores(&app.catalog, &store_list);
+    if (store_selection >= store_list.count)
+        store_selection = store_list.count ? store_list.count - 1 : 0;
+    store_start = vp_ui_store_start(store_selection, store_list.count, store_start);
+    stores_dirty = false;
+    store_icons_dirty = true;
+}
+
+static void launch_store(void) {
+    const VpItem *item;
+    char uri[VP_LAUNCH_URI];
+    if (store_selection >= store_list.count ||
+        store_list.items[store_selection].catalog_index >= app.catalog.count) return;
+    item = &app.catalog.items[store_list.items[store_selection].catalog_index];
+    if (!vp_vita_title_launch_uri(item, uri, sizeof(uri)) || !vp_vita_launch_uri(uri))
+        show_notification(&app, "No se pudo abrir %.100s; verifica que sigue instalado", item->title);
+    else sceKernelExitProcess(0);
+}
+
 static void refresh_download_queue_progress(void) {
     VpItem item;
     unsigned long long downloaded;
@@ -2919,6 +2944,7 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
                                                                          visible_count, app->selected_item);
         }
     }
+    if (app->active_screen == VP_SCREEN_STORES && stores_dirty) refresh_store_list();
 
     frame->touch_scrolling=touch_gesture.dragging || touch_gesture.settling;
     frame->touch_scroll=touch_gesture.position;
@@ -2974,6 +3000,11 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
     if (download_queue.count && download_selection >= download_queue.count)
         download_selection = download_queue.count - 1;
     frame->app = app; frame->font = font;
+    if (app->active_screen == VP_SCREEN_STORES) {
+        frame->stores = &store_list;
+        frame->store_selection = store_selection;
+        frame->store_scroll = (float)store_start;
+    }
     frame->groups = platform_groups; frame->group_count = group_count;
     frame->visible = visible_indexes; frame->visible_count = visible_count;
     frame->selected_position = selected_position;
@@ -3078,6 +3109,21 @@ static void prepare_shell_gpu(VpUiFrame *frame, VpApp *app) {
         }
     }
     memcpy(frame->state_previews,state_textures,sizeof(state_textures));
+    if (store_icons_dirty) {
+        for (index=0;index<VP_MAX_KNOWN_STORES;index++) {
+            if (store_icons[index]) vita2d_free_texture(store_icons[index]);
+            store_icons[index]=NULL;
+        }
+        if (frame->stores) {
+            for (index=0;index<frame->stores->count;index++) {
+                const VpItem *item=&app->catalog.items[frame->stores->items[index].catalog_index];
+                if (item->fs_name[0])
+                    store_icons[index]=load_texture_file(frame->stores->items[index].definition->title_id,item->fs_name);
+            }
+        }
+        store_icons_dirty=false;
+    }
+    memcpy(frame->store_icons,store_icons,sizeof(store_icons));
     if (cover_cache_dirty) {
         for (index=0;index<VP_COVER_SLOTS;index++) {
             if (cover_slots[index].texture) vita2d_free_texture(cover_slots[index].texture);
@@ -3584,6 +3630,22 @@ static unsigned int touch_navigation_pressed(int x, int y) {
         }
         return 0;
     }
+    if (app.active_screen == VP_SCREEN_STORES) {
+        if (y>=492 && y<534 && x>=350 && x<595) return SCE_CTRL_CROSS;
+        if (vp_ui_touch_back(x, y)) return SCE_CTRL_CIRCLE;
+        slot = vp_ui_touch_store_slot(x, y);
+        if (slot >= 0) {
+            size_t target = store_start + (size_t)slot;
+            if (target >= store_list.count) return 0;
+            if (target != store_selection) {
+                store_selection = target;
+                vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
+                return 0;
+            }
+            return SCE_CTRL_CROSS;
+        }
+        return 0;
+    }
     if (app.active_screen != VP_SCREEN_SETTINGS) return 0;
     if (y>=492 && y<534 && x>=350 && x<595) return SCE_CTRL_CROSS;
     if (settings_detail_active && settings_section==VP_SETTINGS_DOWNLOADS && y>=492 && y<534 && x>=700 && x<804) return SCE_CTRL_SQUARE;
@@ -3858,6 +3920,7 @@ int main(void) {
         VP_CONNECTION_NOT_CHECKED:VP_CONNECTION_UNCONFIGURED;
     request_romm_check();
     (void)load_catalog_cache(&app, &romm_config);
+    stores_dirty = true;
     vp_folders_load(&folders);
     for (int i=0;i<VP_FOLDER_SYSTEMS;i++) if (*folders.paths[i]) {
         app.catalog.configured[i]=true;
@@ -3987,6 +4050,7 @@ int main(void) {
                 vp_app_cycle_screen(&app, 1);
                 vp_ui_audio_play(VP_UI_SOUND_TAB);
             }
+            if (app.active_screen == VP_SCREEN_STORES && stores_dirty) refresh_store_list();
             if (app.active_screen == VP_SCREEN_LIBRARY) {
                 int columns = app.library_level == VP_LEVEL_PLATFORMS
                                   ? (int)(platform_group_count?platform_group_count:1)
@@ -4063,6 +4127,27 @@ int main(void) {
                     }
                     else activate_selected(&app);
                 }
+            } else if (app.active_screen == VP_SCREEN_STORES) {
+                if (pressed & SCE_CTRL_UP) {
+                    if (store_selection > 0) {
+                        store_selection--;
+                        vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
+                    }
+                }
+                if (pressed & SCE_CTRL_DOWN) {
+                    if (store_selection + 1 < store_list.count) {
+                        store_selection++;
+                        vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
+                    }
+                }
+                if (pressed & SCE_CTRL_CIRCLE) {
+                    vp_app_back(&app);
+                    vp_ui_audio_play(VP_UI_SOUND_BACK);
+                }
+                if (pressed & SCE_CTRL_CROSS) {
+                    vp_ui_audio_play(VP_UI_SOUND_ENTER);
+                    launch_store();
+                }
             }
         }
         /* CPU-only preparation overlaps the previous GPU frame. swap_buffers
@@ -4081,6 +4166,7 @@ int main(void) {
         rendered_once = true;
     }
     vp_ui_shutdown();
+    for (size_t i=0;i<VP_MAX_KNOWN_STORES;i++) if (store_icons[i]) vita2d_free_texture(store_icons[i]);
     for (size_t i=0;i<VP_STATE_SLOTS+1;i++) if (state_textures[i]) vita2d_free_texture(state_textures[i]);
     if (state_screen.remote_preview[0]) (void)remove(state_screen.remote_preview);
     vp_ui_audio_shutdown();

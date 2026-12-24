@@ -574,6 +574,39 @@ static void empty(const VpUiFrame *f,const char *symbol,const char *title,const 
     paragraph(f,VP_TYPE_PAGE_SUBTITLE,210,358,540,2,panel_muted,message);
 }
 
+static void stores(const VpUiFrame *f) {
+    const VpStoreList *list=f->stores;
+    size_t count=list?list->count:0,i,start=(size_t)floorf(f->store_scroll);
+    char subtitle[96];
+    icon("ui_store",44,81,54);
+    text(f,VP_TYPE_PAGE_TITLE,114,115,620,wall_primary,vp_tr("Tiendas"));
+    (void)snprintf(subtitle,sizeof(subtitle),vp_tr("%u tiendas instaladas"),(unsigned)count);
+    text(f,VP_TYPE_PAGE_SUBTITLE,115,140,610,wall_muted,subtitle);
+    if (!count) {
+        empty(f,"ui_store",vp_tr("No hay tiendas instaladas"),
+              vp_tr("Instala una tienda con VitaShell para verla aquí."));
+        return;
+    }
+    if (count>VP_UI_STORE_PAGE) {
+        char position[32];
+        (void)snprintf(position,sizeof(position),vp_tr("%u / %u"),(unsigned)f->store_selection+1,(unsigned)count);
+        text(f,VP_TYPE_STATUS,870,141,70,wall_primary,position);
+    }
+    vita2d_set_clip_rectangle(24,158,944,330);
+    vita2d_enable_clipping();
+    for (i=start;i<count && i<start+VP_UI_STORE_PAGE+1;i++) {
+        const VpInstalledStore *store=&list->items[i];
+        VpUiRect r=vp_ui_scrolled_store_row(i,f->store_scroll);
+        bool active=i==f->store_selection;
+        glass(r,active,false);
+        if (f->store_icons[i]) fit(f->store_icons[i],r.x+8,r.y+6,44,44,0xffffffffu);
+        else icon("ui_store",r.x+8,r.y+6,44);
+        text(f,VP_TYPE_SETTINGS_ROW,r.x+64,r.y+31,r.w-180,panel_primary,store->definition->name);
+        text(f,VP_TYPE_DESCRIPTION,r.x+r.w-112,r.y+34,100,panel_muted,store->definition->title_id);
+    }
+    vita2d_disable_clipping();
+}
+
 static void settings_empty(const VpUiFrame *f,const char *symbol,const char *title,const char *message) {
     VpUiRect r=vp_ui_settings_content_card();
     glass(r,false,false); icon(symbol,r.x+(r.w-64)/2,r.y+21,64);
@@ -1259,8 +1292,8 @@ void vp_ui_render(const VpUiFrame *f) {
             else empty(f,"ui_library","Tu biblioteca te espera","Abre Ajustes / Integraciones / RomM para conectar tu servidor.");
         } else if (f->visible_count) roms(f);
         else empty(f,"ui_folder","No hay juegos en esta consola","Círculo vuelve a la biblioteca.");
-    } else if (f->app->active_screen==VP_SCREEN_SETTINGS) settings(f);
-    else empty(f,"ui_store","Próximamente","Tu biblioteca y RomM siguen disponibles con L / R.");
+    } else if (f->app->active_screen==VP_SCREEN_STORES) stores(f);
+    else if (f->app->active_screen==VP_SCREEN_SETTINGS) settings(f);
     footer(f);
     if (f->library_modal!=VP_LIBRARY_MODAL_NONE) render_library_modal(f);
     else if (f->information_open && f->information_item<f->app->catalog.count &&

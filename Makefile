@@ -1,11 +1,11 @@
 CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude
-CORE = src/core/vitashelflauncher.c src/core/vita_titles.c src/core/integrations.c src/core/library_preferences.c src/core/image_batch.c
+CORE = src/core/vitashelflauncher.c src/core/vita_titles.c src/core/vita_stores.c src/core/integrations.c src/core/library_preferences.c src/core/image_batch.c
 TEST = build/test_core
 
-.PHONY: test test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
+.PHONY: test test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-vita-stores test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
 
-test: $(TEST) test-update test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation test-savestates
+test: $(TEST) test-update test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-vita-stores test-ui test-vita-lifecycle test-release-automation test-savestates
 	$(TEST)
 
 .PHONY: test-update
@@ -121,6 +121,13 @@ build/test_rom_folders: src/core/vitashelflauncher.c src/core/vita_titles.c src/
 build/test_local_library: src/core/vita_titles.c src/core/vitashelflauncher.c src/vita/local_library.c tests/test_local_library.c include/vita_titles.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/vita_titles.c src/vita/local_library.c tests/test_local_library.c -o $@
+
+test-vita-stores: build/test_vita_stores
+	build/test_vita_stores
+
+build/test_vita_stores: src/core/vitashelflauncher.c src/core/vita_titles.c src/core/vita_stores.c include/vita_stores.h tests/test_vita_stores.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) src/core/vitashelflauncher.c src/core/vita_titles.c src/core/vita_stores.c tests/test_vita_stores.c -o $@
 
 test-release-automation:
 	python3 tests/test_release_automation.py
