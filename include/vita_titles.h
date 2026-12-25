@@ -4,6 +4,7 @@
 
 bool vp_vita_title_id_valid(const char *title_id);
 bool vp_launcher_sfo(const void *data, size_t size);
+bool vp_package_sfo(const void *data, size_t size, const char *expected, char version[6]);
 bool vp_vita_title_from_sfo(VpItem *item, const void *data, size_t size);
 bool vp_vita_title_launch_uri(const VpItem *item, char *uri, size_t capacity);
 bool vp_safe_vita_icon_png(const unsigned char *header, size_t size);

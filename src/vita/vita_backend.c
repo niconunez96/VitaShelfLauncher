@@ -1,5 +1,6 @@
 #include "vita_backend.h"
 #include "update_install.h"
+#include "update_log.h"
 #include "image_batch_transport.h"
 #include "image_service.h"
 #include "i18n.h"
@@ -1028,10 +1029,6 @@ cleanup:
     return ok;
 }
 
-static bool copy_whole_file(const char *source, const char *destination) {
-    return copy_whole_file_with_status(source, destination, NULL);
-}
-
 static bool same_file_bytes(const char *left, const char *right) {
     SceUID left_fd;
     SceUID right_fd;
@@ -1337,11 +1334,50 @@ bool vp_vita_write_psp_boot_request(const char *image_path) {
 }
 
 /* Run only while the regular install worker is idle: extraction shares its scratch buffer. */
+bool vp_stage_companion(void) {
+    static const struct { const char *source, *target; } files[] = {
+        {"app0:updater.self", UPDATE_HELPER_STAGE "/eboot.bin"},
+        {"app0:updater.sfo", UPDATE_HELPER_STAGE "/sce_sys/param.sfo"},
+        {"app0:updater-head.bin", UPDATE_HELPER_STAGE "/sce_sys/package/head.bin"}
+    };
+    int rc = sceIoMkdir(UPDATE_HELPER_STAGE, 0777);
+    if (rc < 0) {
+        update_log("companion: mkdir rc=%#x", (unsigned)rc);
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(files)/sizeof(files[0]); i++) {
+        if (!copy_whole_file_with_status(files[i].source, files[i].target, &rc)) {
+            update_log("companion: copy %s rc=%#x", files[i].target, (unsigned)rc);
+            return false;
+        }
+    }
+    return true;
+}
+
 bool vp_stage_update(void) {
+    const char *source = "ux0:app/VSHELF001/sce_sys/package/head.bin";
     const char *header = UPDATE_ROOT "/sce_sys/package/head.bin";
-    if (sceIoMkdir(UPDATE_ROOT, 0777) < 0 || !extract_vpk(UPDATE_VPK, UPDATE_ROOT)) return false;
-    (void)sceIoMkdir(UPDATE_ROOT "/sce_sys/package", 0777);
-    return copy_whole_file("ux0:app/VSHELF001/sce_sys/package/head.bin", header);
+    int rc = sceIoMkdir(UPDATE_ROOT, 0777);
+    if (rc < 0) {
+        update_log("stage: mkdir failed rc=%#x", (unsigned)rc);
+        return false;
+    }
+    if (!extract_vpk(UPDATE_VPK, UPDATE_ROOT)) {
+        update_log("stage: extraction failed");
+        return false;
+    }
+    SceIoStat info;
+    rc = sceIoGetstat(source, &info);
+    if (rc < 0 || info.st_size <= 0) {
+        update_log("stage: missing or empty %s rc=%#x", source, (unsigned)rc);
+        return false;
+    }
+    if (!copy_whole_file_with_status(source, header, &rc)) {
+        update_log("stage: head.bin copy failed rc=%#x", (unsigned)rc);
+        return false;
+    }
+    update_log("stage: extracted, copied head.bin bytes=%lld", (long long)info.st_size);
+    return true;
 }
 
 static bool promote_vpk(const char *vpk_path) {
