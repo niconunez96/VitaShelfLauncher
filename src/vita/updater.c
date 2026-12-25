@@ -242,17 +242,15 @@ static bool change_companion(bool install) {
         rc = scePromoterUtilityInit();
         update_log("companion: promoter init rc=%#x", (unsigned)rc);
         if (rc == 0) {
-            ScePromoterUtilityImportParams params = {
-                .path = UPDATE_IMPORT, .titleid = UPDATE_HELPER_ID, .type = SCE_PKG_TYPE_VITA
-            };
-            rc = install ? scePromoterUtilityPromoteImport(&params) : scePromoterUtilityDeletePkg(UPDATE_HELPER_ID);
+            rc = install ? scePromoterUtilityPromotePkgWithRif(UPDATE_HELPER_STAGE, 1)
+                         : scePromoterUtilityDeletePkg(UPDATE_HELPER_ID);
+            update_log("companion: %s rc=%#x", install ? "promote" : "delete", (unsigned)rc);
             scePromoterUtilityExit();
         }
         sceSysmoduleUnloadModuleInternal(SCE_SYSMODULE_INTERNAL_PROMOTER_UTIL);
     }
     SceSysmoduleOpt unload = {0};
     sceSysmoduleUnloadModuleInternalWithArg(SCE_SYSMODULE_INTERNAL_PAF, 0, NULL, &unload);
-    update_log("companion: %s rc=%#x", install ? "import" : "delete", (unsigned)rc);
     return rc == 0;
 }
 
@@ -283,19 +281,29 @@ static bool prepare_companion(void) {
         update_log("companion: stat failed errno=%d", errno);
         return false;
     }
-    clear_stage(UPDATE_IMPORT, 0);
+    bool ok = false;
+    clear_stage(UPDATE_HELPER_STAGE, 0);
     if (!vp_stage_companion() ||
-        !valid_metadata(UPDATE_IMPORT "/app/" UPDATE_HELPER_ID "/sce_sys/param.sfo", UPDATE_HELPER_ID)) {
-        clear_stage(UPDATE_IMPORT, 0);
-        return false;
-    }
+        !valid_metadata(UPDATE_HELPER_STAGE "/sce_sys/param.sfo", UPDATE_HELPER_ID)) goto cleanup;
     FILE *file = fopen(RECEIPT, "wb");
-    if (!file) return false;
+    if (!file) {
+        update_log("companion: receipt open failed errno=%d", errno);
+        goto cleanup;
+    }
     bool saved = fwrite(expected, 1, 64, file) == 64;
-    if (fclose(file) || !saved) return false;
-    bool ok = change_companion(true) && companion_matches(expected);
-    clear_stage(UPDATE_IMPORT, 0);
+    if (fclose(file) || !saved) {
+        update_log("companion: receipt write failed errno=%d", errno);
+        remove(RECEIPT);
+        goto cleanup;
+    }
+    if (!change_companion(true)) {
+        remove(RECEIPT);
+        goto cleanup;
+    }
+    ok = companion_matches(expected);
     update_log("companion: installed identity and binary %s", ok ? "matched" : "verification failed");
+cleanup:
+    clear_stage(UPDATE_HELPER_STAGE, 0);
     return ok;
 }
 

@@ -6,7 +6,7 @@
 #define UPDATE_FAILED UPDATE_ROOT ".failed"
 #define UPDATE_PENDING UPDATE_ROOT ".pending"
 #define UPDATE_HELPER_ID "VSHELFUPD"
-#define UPDATE_IMPORT UPDATE_ROOT ".import"
+#define UPDATE_HELPER_STAGE UPDATE_ROOT ".helper"
 
 bool vp_stage_update(void);
 bool vp_stage_companion(void);

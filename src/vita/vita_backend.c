@@ -1335,15 +1335,12 @@ bool vp_vita_write_psp_boot_request(const char *image_path) {
 
 /* Run only while the regular install worker is idle: extraction shares its scratch buffer. */
 bool vp_stage_companion(void) {
-    /* Content Manager imports use separate application and LiveArea trees. */
     static const struct { const char *source, *target; } files[] = {
-        {"app0:updater.self", UPDATE_IMPORT "/app/" UPDATE_HELPER_ID "/eboot.bin"},
-        {"app0:updater.sfo", UPDATE_IMPORT "/app/" UPDATE_HELPER_ID "/sce_sys/param.sfo"},
-        {"app0:updater.sfo", UPDATE_IMPORT "/appmeta/" UPDATE_HELPER_ID "/param.sfo"},
-        {"app0:sce_sys/icon0.png", UPDATE_IMPORT "/app/" UPDATE_HELPER_ID "/sce_sys/icon0.png"},
-        {"app0:sce_sys/icon0.png", UPDATE_IMPORT "/appmeta/" UPDATE_HELPER_ID "/icon0.png"}
+        {"app0:updater.self", UPDATE_HELPER_STAGE "/eboot.bin"},
+        {"app0:updater.sfo", UPDATE_HELPER_STAGE "/sce_sys/param.sfo"},
+        {"app0:updater-head.bin", UPDATE_HELPER_STAGE "/sce_sys/package/head.bin"}
     };
-    int rc = sceIoMkdir(UPDATE_IMPORT, 0777);
+    int rc = sceIoMkdir(UPDATE_HELPER_STAGE, 0777);
     if (rc < 0) {
         update_log("companion: mkdir rc=%#x", (unsigned)rc);
         return false;
