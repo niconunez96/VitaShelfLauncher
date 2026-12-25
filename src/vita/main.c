@@ -110,6 +110,7 @@ typedef struct {
     bool active, dragging, settling, moved, cancelled;
     int start_x, start_y, last_x, last_y;
     VpTouchAxis axis;
+    VpScreen screen;
     VpLibraryLevel level;
     VpView view;
     size_t count, selected;
@@ -129,7 +130,7 @@ static VpUiRect information_anchor;
 static size_t library_modal_row;
 static unsigned long long library_modal_opened_at;
 static VpStoreList store_list;
-static size_t store_selection, store_start;
+static size_t store_selection, store_start, store_selected=VP_MAX_KNOWN_STORES;
 static bool stores_dirty=true, store_icons_dirty;
 static vita2d_texture *store_icons[VP_MAX_KNOWN_STORES];
 static float library_modal_progress(void);
@@ -2889,6 +2890,7 @@ static void refresh_store_list(void) {
     if (store_selection >= store_list.count)
         store_selection = store_list.count ? store_list.count - 1 : 0;
     store_start = vp_ui_store_start(store_selection, store_list.count, store_start);
+    store_selected = VP_MAX_KNOWN_STORES;
     stores_dirty = false;
     store_icons_dirty = true;
 }
@@ -2968,6 +2970,15 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
         grid_selected=app->selected_item;
         frame->grid_scroll=frame->touch_scrolling?touch_gesture.position:(float)grid_start;
     } else { grid_start=0; grid_selected=VP_MAX_ITEMS; }
+    if (app->active_screen==VP_SCREEN_STORES) {
+        if (!frame->touch_scrolling) {
+            if (store_selected!=store_selection)
+                store_start=vp_ui_store_start(store_selection,store_list.count,store_start);
+            else store_start=(size_t)vp_ui_scroll_clamp((float)store_start,store_list.count,VP_UI_STORE_PAGE);
+        }
+        store_selected=store_selection;
+        frame->store_scroll=frame->touch_scrolling?touch_gesture.position:(float)store_start;
+    } else { store_start=0; store_selected=VP_MAX_KNOWN_STORES; }
     if (visible_count && app->active_view==VP_VIEW_CAROUSEL)
         frame->carousel_base=frame->touch_scrolling?(int)lroundf(touch_gesture.position):(int)selected_position;
 
@@ -3003,7 +3014,6 @@ static void prepare_shell_cpu(VpUiFrame *frame, VpUiFonts *font, VpApp *app) {
     if (app->active_screen == VP_SCREEN_STORES) {
         frame->stores = &store_list;
         frame->store_selection = store_selection;
-        frame->store_scroll = (float)store_start;
     }
     frame->groups = platform_groups; frame->group_count = group_count;
     frame->visible = visible_indexes; frame->visible_count = visible_count;
@@ -3701,6 +3711,8 @@ static int touch_coordinate_y(int raw) { return raw * 544 / VP_TOUCH_HEIGHT; }
 
 static bool touch_drag_allowed(int raw_x, int raw_y, VpTouchAxis axis) {
     int x=touch_coordinate_x(raw_x),y=touch_coordinate_y(raw_y);
+    if (app.active_screen==VP_SCREEN_STORES)
+        return axis==VP_TOUCH_AXIS_VERTICAL && x>=24 && x<944 && y>=166 && y<488;
     if (app.active_screen!=VP_SCREEN_LIBRARY) return false;
     if (app.library_level==VP_LEVEL_PLATFORMS)
         return axis==VP_TOUCH_AXIS_HORIZONTAL && x>=24 && x<944 && y>=210 && y<444;
@@ -3713,10 +3725,14 @@ static bool touch_drag_allowed(int raw_x, int raw_y, VpTouchAxis axis) {
 }
 
 static bool touch_context_matches(const VpTouchGesture *gesture) {
+    if (gesture->screen==VP_SCREEN_STORES)
+        return app.active_screen==VP_SCREEN_STORES && store_list.count==gesture->count &&
+            store_selection==gesture->selected;
     size_t count=app.library_level==VP_LEVEL_PLATFORMS?platform_group_count:visible_count_cache;
     size_t selected=app.library_level==VP_LEVEL_PLATFORMS?app.selected_platform:app.selected_item;
-    return app.active_screen==VP_SCREEN_LIBRARY && app.library_level==gesture->level &&
-        app.active_view==gesture->view && !strcmp(app.active_platform,gesture->platform) &&
+    return app.active_screen==VP_SCREEN_LIBRARY && gesture->screen==VP_SCREEN_LIBRARY &&
+        app.library_level==gesture->level && app.active_view==gesture->view &&
+        !strcmp(app.active_platform,gesture->platform) &&
         count==gesture->count && selected==gesture->selected;
 }
 
@@ -3738,12 +3754,15 @@ static void touch_scroll_tick(VpTouchGesture *gesture, unsigned long long now) {
 }
 
 static void touch_scroll_release(VpTouchGesture *gesture) {
-    size_t before=app.library_level==VP_LEVEL_PLATFORMS?app.selected_platform:
-        visible_position(visible_indexes,visible_count_cache,app.selected_item);
+    size_t before=gesture->screen==VP_SCREEN_STORES?0:
+        (app.library_level==VP_LEVEL_PLATFORMS?app.selected_platform:
+         visible_position(visible_indexes,visible_count_cache,app.selected_item));
     size_t target=before;
     float delta=gesture->position-gesture->origin;
     gesture->target=roundf(gesture->position);
-    if (app.library_level==VP_LEVEL_PLATFORMS) {
+    if (gesture->screen==VP_SCREEN_STORES) {
+        store_start=(size_t)gesture->target;
+    } else if (app.library_level==VP_LEVEL_PLATFORMS) {
         target=(size_t)vp_ui_scroll_clamp((float)before+roundf(delta),gesture->count,1);
         gesture->target=(float)vp_ui_console_start(target,gesture->count);
     } else if (app.active_view==VP_VIEW_LIST) {
@@ -3756,7 +3775,8 @@ static void touch_scroll_release(VpTouchGesture *gesture) {
         vp_app_move(&app,(int)target-(int)before,0,columns);
         vp_ui_audio_play(VP_UI_SOUND_NAVIGATION);
     }
-    gesture->selected=app.library_level==VP_LEVEL_PLATFORMS?app.selected_platform:app.selected_item;
+    gesture->selected=gesture->screen==VP_SCREEN_STORES?store_selection:
+        (app.library_level==VP_LEVEL_PLATFORMS?app.selected_platform:app.selected_item);
     gesture->from_position=gesture->position;
     gesture->released_at=sceKernelGetProcessTimeWide();
     gesture->dragging=false;
@@ -3775,15 +3795,19 @@ static unsigned int touch_gesture_pressed(SceTouchData *touch, VpTouchGesture *g
             gesture->start_y = y;
             gesture->active = true;
             gesture->moved=interrupted;
+            gesture->screen=app.active_screen;
             gesture->level=app.library_level;
             gesture->view=app.active_view;
-            gesture->count=app.library_level==VP_LEVEL_PLATFORMS?platform_group_count:visible_count_cache;
-            gesture->selected=app.library_level==VP_LEVEL_PLATFORMS?app.selected_platform:app.selected_item;
+            gesture->count=gesture->screen==VP_SCREEN_STORES?store_list.count:
+                (app.library_level==VP_LEVEL_PLATFORMS?platform_group_count:visible_count_cache);
+            gesture->selected=gesture->screen==VP_SCREEN_STORES?store_selection:
+                (app.library_level==VP_LEVEL_PLATFORMS?app.selected_platform:app.selected_item);
             (void)snprintf(gesture->platform,sizeof(gesture->platform),"%s",app.active_platform);
             gesture->origin=interrupted?current:
-                (app.library_level==VP_LEVEL_ROMS && app.active_view==VP_VIEW_LIST?
+                (gesture->screen==VP_SCREEN_STORES?(float)store_start:
+                 (app.library_level==VP_LEVEL_ROMS && app.active_view==VP_VIEW_LIST?
                  (float)list_start:(app.library_level==VP_LEVEL_ROMS && app.active_view==VP_VIEW_GRID?
-                 (float)grid_start:vp_ui_scroll_origin(app.library_level)));
+                 (float)grid_start:vp_ui_scroll_origin(app.library_level))));
         }
         gesture->last_x = x;
         gesture->last_y = y;
@@ -3802,14 +3826,18 @@ static unsigned int touch_gesture_pressed(SceTouchData *touch, VpTouchGesture *g
         if (gesture->dragging && !gesture->cancelled) {
             int delta=gesture->axis==VP_TOUCH_AXIS_HORIZONTAL?
                 touch_coordinate_x(x-gesture->start_x):touch_coordinate_y(y-gesture->start_y);
-            float stride=app.library_level==VP_LEVEL_PLATFORMS?148.f:
-                (app.active_view==VP_VIEW_LIST?54.f:(app.active_view==VP_VIEW_GRID?160.f:132.f));
-            size_t page=app.library_level==VP_LEVEL_PLATFORMS?VP_UI_CONSOLE_PAGE:
-                (app.active_view==VP_VIEW_LIST?VP_UI_LIST_PAGE:(app.active_view==VP_VIEW_GRID?VP_UI_GRID_ROWS:1));
-            size_t count=app.library_level==VP_LEVEL_ROMS && app.active_view==VP_VIEW_GRID?
+            float stride=gesture->screen==VP_SCREEN_STORES?54.f:
+                (app.library_level==VP_LEVEL_PLATFORMS?148.f:
+                 (app.active_view==VP_VIEW_LIST?54.f:(app.active_view==VP_VIEW_GRID?160.f:132.f)));
+            size_t page=gesture->screen==VP_SCREEN_STORES?VP_UI_STORE_PAGE:
+                (app.library_level==VP_LEVEL_PLATFORMS?VP_UI_CONSOLE_PAGE:
+                 (app.active_view==VP_VIEW_LIST?VP_UI_LIST_PAGE:(app.active_view==VP_VIEW_GRID?VP_UI_GRID_ROWS:1)));
+            size_t count=gesture->screen!=VP_SCREEN_STORES &&
+                app.library_level==VP_LEVEL_ROMS && app.active_view==VP_VIEW_GRID?
                 vp_ui_grid_rows(gesture->count):gesture->count;
             float position=gesture->origin-(float)delta/stride;
-            if (app.library_level==VP_LEVEL_ROMS && app.active_view==VP_VIEW_CAROUSEL)
+            if (gesture->screen!=VP_SCREEN_STORES &&
+                app.library_level==VP_LEVEL_ROMS && app.active_view==VP_VIEW_CAROUSEL)
                 gesture->position=count>1?position:0;
             else gesture->position=vp_ui_scroll_clamp(position,count,page);
         }

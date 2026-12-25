@@ -225,7 +225,7 @@ VpUiRect vp_ui_scrolled_list_row(size_t index, float scroll) {
 }
 
 VpUiRect vp_ui_store_row(size_t slot) {
-    VpUiRect r = {64, 170 + (int)slot * 62, 832, 56};
+    VpUiRect r = {64, 170 + (int)slot * 54, 832, 48};
     return r;
 }
 
@@ -237,7 +237,7 @@ size_t vp_ui_store_start(size_t selected, size_t count, size_t start) {
 
 VpUiRect vp_ui_scrolled_store_row(size_t index, float scroll) {
     VpUiRect r = vp_ui_store_row(0);
-    r.y += (int)lroundf(((float)index - scroll) * 62.f);
+    r.y += (int)lroundf(((float)index - scroll) * 54.f);
     return r;
 }
 

@@ -79,7 +79,7 @@ void vp_ui_sync_text(const VpUiSyncStatus *status, char *text, size_t capacity);
 #define VP_UI_GRID_ROWS 2
 #define VP_UI_GRID_WINDOW (VP_UI_GRID_PAGE + VP_UI_GRID_COLUMNS)
 #define VP_UI_LIST_PAGE 5
-#define VP_UI_STORE_PAGE 5
+#define VP_UI_STORE_PAGE 6
 #define VP_UI_CONSOLE_PAGE 6
 #define VP_UI_CAROUSEL_PAGE 7
 #define VP_UI_CAROUSEL_REACH 4

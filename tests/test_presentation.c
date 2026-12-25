@@ -257,16 +257,17 @@ int main(void) {
     }
     for (i=0;i<VP_UI_STORE_PAGE;i++) {
         VpUiRect r=vp_ui_store_row(i);
-        assert(r.x>=24 && r.x+r.w<=936 && r.y>=170 && r.y+r.h<=490);
+        assert(r.x>=24 && r.x+r.w<=936 && r.y>=170 && r.y+r.h<=488);
         assert(vp_ui_touch_store_slot(r.x,r.y)==(int)i);
         assert(vp_ui_touch_store_slot(r.x+r.w-1,r.y+r.h-1)==(int)i);
         assert(vp_ui_touch_store_slot(r.x+r.w,r.y)==-1);
         assert(vp_ui_touch_store_slot(r.x,r.y+r.h)==-1);
     }
+    assert(VP_UI_STORE_PAGE==6);
     assert(vp_ui_store_start(0,12,0)==0);
-    assert(vp_ui_store_start(6,12,0)==2);
-    assert(vp_ui_store_start(11,12,0)==7);
-    assert(vp_ui_scrolled_store_row(6,2.f).y==vp_ui_store_row(0).y+4*62);
+    assert(vp_ui_store_start(6,12,0)==1);
+    assert(vp_ui_store_start(11,12,0)==6);
+    assert(vp_ui_scrolled_store_row(6,2.f).y==vp_ui_store_row(0).y+4*54);
     assert(VP_SETTINGS_INTEGRATIONS==0 && VP_SETTINGS_DOWNLOADS==1 &&
            VP_SETTINGS_LANGUAGE==3 && VP_SETTINGS_ABOUT==4);
     assert(VP_SETTINGS_COUNT==5);

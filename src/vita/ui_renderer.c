@@ -592,17 +592,17 @@ static void stores(const VpUiFrame *f) {
         (void)snprintf(position,sizeof(position),vp_tr("%u / %u"),(unsigned)f->store_selection+1,(unsigned)count);
         text(f,VP_TYPE_STATUS,870,141,70,wall_primary,position);
     }
-    vita2d_set_clip_rectangle(24,158,944,330);
+    vita2d_set_clip_rectangle(24,166,944,488);
     vita2d_enable_clipping();
-    for (i=start;i<count && i<start+VP_UI_STORE_PAGE+1;i++) {
+    for (i=start;i<count && i<start+VP_UI_STORE_PAGE;i++) {
         const VpInstalledStore *store=&list->items[i];
         VpUiRect r=vp_ui_scrolled_store_row(i,f->store_scroll);
         bool active=i==f->store_selection;
         glass(r,active,false);
-        if (f->store_icons[i]) fit(f->store_icons[i],r.x+8,r.y+6,44,44,0xffffffffu);
-        else icon("ui_store",r.x+8,r.y+6,44);
-        text(f,VP_TYPE_SETTINGS_ROW,r.x+64,r.y+31,r.w-180,panel_primary,store->definition->name);
-        text(f,VP_TYPE_DESCRIPTION,r.x+r.w-112,r.y+34,100,panel_muted,store->definition->title_id);
+        if (f->store_icons[i]) fit(f->store_icons[i],r.x+8,r.y+4,40,40,0xffffffffu);
+        else icon("ui_store",r.x+8,r.y+4,40);
+        text(f,VP_TYPE_SETTINGS_ROW,r.x+64,r.y+29,r.w-180,panel_primary,store->definition->name);
+        text(f,VP_TYPE_DESCRIPTION,r.x+r.w-112,r.y+31,100,panel_muted,store->definition->title_id);
     }
     vita2d_disable_clipping();
 }
