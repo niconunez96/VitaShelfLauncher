@@ -16,7 +16,7 @@ Start with the smallest change that fits the existing code. Source and focused t
 | Task | Load first |
 | --- | --- |
 | Boundaries, state, providers, persistence | `.agents/skills/architecture/SKILL.md` |
-| C style, changes to shipped resources or config | `.agents/skills/conventions/SKILL.md` |
+| Commits, PR titles, C style, changes to shipped resources or config | `.agents/skills/conventions/SKILL.md` |
 | Any behavior change or regression | `.agents/skills/testing/SKILL.md` |
 | Vita UI, controls, rendering, target build | `.agents/skills/vita-ui/SKILL.md` |
 

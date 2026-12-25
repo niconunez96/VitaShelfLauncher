@@ -1,9 +1,19 @@
 ---
 name: vitashelf-conventions
-description: Use when editing C code, configuration, assets, themes, or repository hygiene.
+description: "Use when preparing commits or PR titles, editing C code, configuration, assets, themes, or maintaining repository hygiene."
 ---
 
 # Conventions guide
+
+## Commits and squash merges
+
+Check `git branch --show-current` before committing.
+
+- On `main`, require `PATCH: summary`, `MINOR: summary`, or `MAJOR: summary`. A scope is optional, e.g. `PATCH(ci): fix the release build`.
+- On feature branches, any subject is valid. Prefer `fix: ...` or `feat: ...` when appropriate.
+- Use the release format for PR titles and preserve it as the squash commit subject on `main`.
+
+## Code and packaging
 
 - Follow the style and naming of the file being changed; compile with warnings as errors.
 - Keep configuration backward compatible and do not commit real `config.ini` files or credentials.

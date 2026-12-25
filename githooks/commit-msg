@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
-# Enforced locally; CI repeats this validation for every pushed commit.
 set -eu
+branch=$(git branch --show-current)
+[ "$branch" = main ] || exit 0
+
 repo_root=$(git rev-parse --show-toplevel)
 exec python3 "$repo_root/scripts/validate_commit_message.py" --file "$1"
