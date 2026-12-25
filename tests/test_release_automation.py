@@ -144,18 +144,28 @@ class LegacyReleaseVersionTests(unittest.TestCase):
 
 
 class CommitMsgHookTests(unittest.TestCase):
-    def test_hook_script_accepts_and_rejects_messages(self) -> None:
+    def test_hook_requires_release_levels_only_on_main(self) -> None:
         hook = ROOT / "githooks" / "commit-msg"
         with tempfile.TemporaryDirectory() as temp_dir:
-            message_file = Path(temp_dir) / "COMMIT_EDITMSG"
-            message_file.write_text("PATCH: correct release tooling\n", encoding="utf-8")
-            accepted = subprocess.run([str(hook), str(message_file)], cwd=ROOT, text=True, capture_output=True)
-            self.assertEqual(0, accepted.returncode, accepted.stderr)
+            repo = Path(temp_dir)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+            (repo / "scripts").symlink_to(ROOT / "scripts", target_is_directory=True)
 
-            message_file.write_text("fix: missing release intent\n", encoding="utf-8")
-            rejected = subprocess.run([str(hook), str(message_file)], cwd=ROOT, text=True, capture_output=True)
+            def check_message(subject: str) -> subprocess.CompletedProcess:
+                message_file = repo / "COMMIT_EDITMSG"
+                message_file.write_text(subject + "\n", encoding="utf-8")
+                return subprocess.run([str(hook), str(message_file)], cwd=repo, text=True, capture_output=True)
+
+            accepted = check_message("PATCH: correct release tooling")
+            self.assertEqual(0, accepted.returncode, accepted.stderr)
+            rejected = check_message("fix: missing release intent")
             self.assertNotEqual(0, rejected.returncode)
             self.assertIn("invalid commit message", rejected.stderr)
+
+            subprocess.run(["git", "switch", "-q", "-c", "feat/example"], cwd=repo, check=True)
+            for subject in ("fix: repair tooling", "feat: add view", "work in progress"):
+                result = check_message(subject)
+                self.assertEqual(0, result.returncode, result.stderr)
 
 
 class PullRequestTitleValidationTests(unittest.TestCase):
@@ -225,11 +235,21 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("python3 scripts/validate_pr_title.py --title \"$PR_TITLE\"", workflow)
         self.assertIn("make test", workflow)
         self.assertIn("./scripts/build-vpk.sh --clean", workflow)
-        self.assertIn("needs: [validate, host-tests, build-vpk]", workflow)
+        self.assertIn("needs: [host-tests, build-vpk]", workflow)
         self.assertIn("gh release create", workflow)
         self.assertIn("releases/generate-notes", workflow)
         self.assertIn("--notes-file notes.md", workflow)
         self.assertIn("release-assets/update.txt", workflow)
+
+    def test_only_main_pushes_validate_commits_before_versioning_and_build(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        build = workflow.split("  build-vpk:\n", 1)[1].split("  release:\n", 1)[0]
+        validator = "python3 scripts/validate_commits.py"
+        self.assertEqual(1, workflow.count(validator))
+        step = next(step for step in build.split("      - name: ") if validator in step)
+        self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", step)
+        self.assertLess(build.index(validator), build.index("python3 scripts/next_version.py"))
+        self.assertLess(build.index(validator), build.index("./scripts/build-vpk.sh"))
 
     def test_ci_workflow_never_exposes_image_service_key_to_pull_requests(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

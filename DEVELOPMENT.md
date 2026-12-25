@@ -83,8 +83,11 @@ Install the versioned commit-message hook once:
 ./scripts/install-git-hooks.sh
 ```
 
-Commit subjects must use `<PATCH|MINOR|MAJOR>(optional-scope): summary`; CI enforces
-the same rule. For example:
+Feature branches accept any commit subject, including `fix: ...` and `feat: ...`.
+Use a release level in the PR title and keep it as the subject when squashing
+into `main`. The hook checks commits only on `main`. CI checks the PR title,
+then validates pushed commits on `main` before calculating the version and
+building the release VPK. Examples:
 
 ```text
 PATCH(ci): handle legacy release history
@@ -95,9 +98,8 @@ MAJOR(api): remove an incompatible endpoint
 Release version calculation also recognizes historical `feat` (MINOR), `fix`
 (PATCH), and `perf` (PATCH) subjects. A legacy `!` marker or `BREAKING CHANGE:` /
 `BREAKING-CHANGE:` footer selects MAJOR. This compatibility applies only to
-`scripts/next_version.py`: new commits and pull request titles must still use
-explicit uppercase release levels. Unknown or malformed subjects are rejected,
-not silently skipped.
+`scripts/next_version.py`: new commits on `main` and pull request titles must
+still use explicit uppercase release levels.
 
 To preview a release from the last tag without creating a tag or publishing:
 
