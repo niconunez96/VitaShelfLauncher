@@ -57,7 +57,7 @@ Official releases check GitHub in the background at launch. When an update appea
 
 To check again after skipping, open **Settings → About → Check for updates**. If you're already up to date, a notification confirms it.
 
-Install the first updater-enabled release through VitaShell. Local builds without a release tag skip the check.
+If you're on v0.25.1 or earlier, install the first release with this fix through VitaShell. Future updates use a temporary **VitaShelf Updater** bubble so the launcher can close before being replaced. Let it restart automatically. Local builds without a release tag skip the check.
 
 ## Language / Idioma
 

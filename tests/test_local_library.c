@@ -66,6 +66,18 @@ int main(void) {
     assert(!vp_vita_title_from_sfo(&item,data,size));
     size=sfo(data,"VSHELF001"); assert(!vp_vita_title_from_sfo(&item,data,size));
     assert(vp_launcher_sfo(data,size));
+    char version[6];
+    assert(!vp_package_sfo(data,size,"VSHELF001",version)); /* missing APP_VER */
+    memcpy(data+68+15,"APP_VER",8);
+    put32(data+20+32+4,6);
+    put32(data+20+32+8,6);
+    memcpy(data+size-3,"00.25",6);
+    size+=3;
+    assert(vp_package_sfo(data,size,"VSHELF001",version) && !strcmp(version,"00.25"));
+    assert(!vp_package_sfo(data,size,"VSHELFUPD",version));
+    assert(!vp_package_sfo(data,size-1,"VSHELF001",version));
+    data[size-2]='x';
+    assert(!vp_package_sfo(data,size,"VSHELF001",version));
     size=sfo(data,"NPXS10000"); assert(!vp_vita_title_from_sfo(&item,data,size));
     assert(!vp_launcher_sfo(data,size));
     size=sfo(data,"PCSE00120"); assert(vp_vita_title_from_sfo(&item,data,size));

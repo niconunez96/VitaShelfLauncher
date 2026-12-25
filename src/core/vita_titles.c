@@ -40,6 +40,14 @@ bool vp_launcher_sfo(const void *data, size_t size) {
     return data && sfo_string(data,size,"TITLE_ID",id,sizeof(id)) && !strcmp(id,"VSHELF001");
 }
 
+bool vp_package_sfo(const void *data, size_t size, const char *expected, char version[6]) {
+    char id[16];
+    return data && version && vp_vita_title_id_valid(expected) &&
+           sfo_string(data,size,"TITLE_ID",id,sizeof(id)) && !strcmp(id,expected) &&
+           sfo_string(data,size,"APP_VER",version,6) && strlen(version)==5 &&
+           strspn(version,"0123456789")==2 && version[2]=='.' && strspn(version+3,"0123456789")==2;
+}
+
 bool vp_vita_title_from_sfo(VpItem *item, const void *data, size_t size) {
     char id[16], title[VP_TEXT], category[8];
     size_t i;
