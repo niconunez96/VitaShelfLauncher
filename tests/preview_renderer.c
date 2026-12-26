@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ui_renderer.h"
 #include "ui_backdrop.h"
+#include "vita_stores.h"
 #include <psp2/io/fcntl.h>
 #include <cairo.h>
 #include <cairo-ft.h>
@@ -650,6 +651,7 @@ int main(int argc,char **argv) {
     static VpDownloadQueue queue;
     static VpPlatformGroup groups[64];
     static size_t visible[12];
+    static VpStoreList stores_preview;
     VpUiFonts typefaces;
     VpUiFrame frame={0};
     vita2d_texture *covers[10]={0};
@@ -658,7 +660,8 @@ int main(int argc,char **argv) {
     const char *titles[]={"Bloody Roar II","Castlevania: Symphony of the Night","Crash Bandicoot","Gran Turismo","Metal Gear Solid",
         "Resident Evil","Silent Hill","Dino Crisis","Tomb Raider","Ridge Racer","A game with a very long title and accents: aventura fantástica","Another game"};
     const char *cases[]={"platforms","carousel","list","grid","settings","integrations","downloads","downloads-empty","romm","about","about-disconnected","about-never-synced","store","empty","last-page","platforms-arcade","platforms-gba","platforms-last","appearance-dark","appearance-violet","appearance-waves","appearance-light-blue","appearance-text-dark",
-        "steamgrid-unconfigured","steamgrid-connected","steamgrid-invalid-key","steamgrid-progress","image-service-connected","image-service-unreachable"};
+        "steamgrid-unconfigured","steamgrid-connected","steamgrid-invalid-key","steamgrid-progress","image-service-connected","image-service-unreachable",
+        "stores-populated","stores-scrolled"};
     size_t c,i;
     cr=cairo_create(canvas); assert(!FT_Init_FreeType(&freetype)); assert(vp_ui_fonts_load(&typefaces));
     assert(vp_ui_backdrop_init());
@@ -677,6 +680,11 @@ int main(int argc,char **argv) {
     for (i=0;i<12;i++) {
         (void)snprintf(groups[i].platform,sizeof(groups[i].platform),"%s",slugs[i]);
         (void)snprintf(groups[i].display,sizeof(groups[i].display),"%s",slugs[i]); groups[i].count=8;
+    }
+    stores_preview.count=8;
+    for (i=0;i<stores_preview.count;i++) {
+        stores_preview.items[i].catalog_index=i;
+        stores_preview.items[i].definition=vp_known_store(i);
     }
     queue.count=6;
     for (i=0;i<queue.count;i++) { queue.entries[i].item=app.catalog.items[i]; queue.entries[i].state=(VpDownloadState)(i%6); queue.entries[i].percent=(unsigned)i*20; }
@@ -763,7 +771,7 @@ int main(int argc,char **argv) {
             frame.settings_section=VP_SETTINGS_APPEARANCE; frame.settings_field=VP_UI_APPEARANCE_TEXT_COLOR_SLOT;
             frame.preferences.wallpaper=3; frame.preferences.text_color=VP_UI_TEXT_COLOR_DARK; frame.preferences.animated=true;
         }
-        if (c>=23) {
+        if (c>=23 && c<=28) {
             app.active_screen=VP_SCREEN_SETTINGS; frame.settings_detail=true;
             frame.settings_section=VP_SETTINGS_INTEGRATIONS; frame.settings_integration_open=true;
             frame.settings_integration=c>=27?VP_INTEGRATION_IMAGES:VP_INTEGRATION_STEAMGRID;
@@ -775,6 +783,12 @@ int main(int argc,char **argv) {
                 .stage=VP_SYNC_PROCESSING,.processed=3,.total=8,.ready=2,.missing=1};
         }
         (void)snprintf(app.active_platform,sizeof(app.active_platform),"psx");
+        if (c>=29) {
+            app.active_screen=VP_SCREEN_STORES;
+            frame.stores=&stores_preview;
+            frame.store_selection=c==30?7:0;
+            frame.store_scroll=c==30?2.f:0.f;
+        }
         frame.romm_state=c==10?VP_ROMM_UNCONFIGURED:VP_ROMM_CONNECTED;
         for (i=0;i<VP_UI_GRID_WINDOW;i++) frame.covers[i]=covers[i%10];
         frame.selected_cover=covers[app.selected_item%10];
@@ -800,13 +814,19 @@ int main(int argc,char **argv) {
             assert(strstr(frame_text,c==22?"Oscuro\n":"Blanco\n"));
             assert(strstr(frame_text,c==21?"Activar / Desactivar\n":c==22?"Cambiar color\n":"Aplicar fondo\n"));
         }
-        if (c>=23) {
+        if (c>=23 && c<=28) {
             assert(strstr(frame_text,"Probar conexión\n") && !strstr(frame_text,"Guardar\n"));
             if (c<27) assert(strstr(frame_text,"API key\n") && strstr(frame_text,"Sincronizar carátulas\n") && !strstr(frame_text,"Host\n"));
             else assert(strstr(frame_text,"Host\n") && !strstr(frame_text,"API key\n") && !strstr(frame_text,"Sincronizar carátulas\n"));
             if (c==25) assert(strstr(frame_text,"API key inválida"));
             if (c==26) assert(strstr(frame_text,"37% (3/8)") && strstr(frame_text,"1 sin coincidencia"));
             if (c==28) assert(strstr(frame_text,"No se pudo conectar"));
+        }
+        if (c>=29) {
+            assert(strstr(frame_text,"8 tiendas instaladas\n"));
+            assert(strstr(frame_text,c==30?"8 / 8\n":"1 / 8\n"));
+            if (c==29) assert(strstr(frame_text,"PS Vita Alive\n") && !strstr(frame_text,"VPKMirror\n"));
+            else assert(!strstr(frame_text,"PS Vita Alive\n") && strstr(frame_text,"VPKMirror\n"));
         }
         if (c>=9 && c<=11) {
             assert(strstr(frame_text,"VitaShelf Launcher · 01.00\n"));
@@ -844,6 +864,6 @@ int main(int argc,char **argv) {
     vp_ui_fonts_free(&typefaces);
     assert(!textures && !fonts && drawn>0);
     cairo_destroy(cr); cairo_surface_destroy(canvas); FT_Done_FreeType(freetype);
-    puts("Blueglass renderer: 29 states, separate integrations, masked keys, progress, wallpapers, carousel motion, console materials, Inter metrics and cleanup passed");
+    puts("Blueglass renderer: 31 states, separate integrations, masked keys, progress, wallpapers, carousel motion, console materials, Inter metrics and cleanup passed");
     return 0;
 }

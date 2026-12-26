@@ -79,6 +79,7 @@ void vp_ui_sync_text(const VpUiSyncStatus *status, char *text, size_t capacity);
 #define VP_UI_GRID_ROWS 2
 #define VP_UI_GRID_WINDOW (VP_UI_GRID_PAGE + VP_UI_GRID_COLUMNS)
 #define VP_UI_LIST_PAGE 5
+#define VP_UI_STORE_PAGE 6
 #define VP_UI_CONSOLE_PAGE 6
 #define VP_UI_CAROUSEL_PAGE 7
 #define VP_UI_CAROUSEL_REACH 4
@@ -110,6 +111,9 @@ size_t vp_ui_grid_rows(size_t count);
 size_t vp_ui_grid_start(size_t selected, size_t count, size_t start);
 VpUiRect vp_ui_scrolled_grid_tile(size_t index, float scroll);
 VpUiRect vp_ui_scrolled_list_row(size_t index, float scroll);
+VpUiRect vp_ui_store_row(size_t slot);
+VpUiRect vp_ui_scrolled_store_row(size_t index, float scroll);
+size_t vp_ui_store_start(size_t selected, size_t count, size_t start);
 VpUiRect vp_ui_carousel_motion_tile(const VpUiCarouselMotion *motion, int position);
 float vp_ui_carousel_motion_focus(const VpUiCarouselMotion *motion, int position);
 const VpUiPlatform *vp_ui_platform(const char *slug);
@@ -157,6 +161,7 @@ size_t vp_ui_console_start(size_t selected, size_t total);
 size_t vp_ui_page_size(int view);
 int vp_ui_touch_tile_slot(int x, int y);
 int vp_ui_touch_list_slot(int x, int y);
+int vp_ui_touch_store_slot(int x, int y);
 int vp_ui_touch_dock_screen(int x, int y);
 bool vp_ui_touch_view_toggle(int x, int y);
 bool vp_ui_touch_back(int x, int y);

@@ -511,6 +511,7 @@ int main(void) {
         prefix = r'''
 #include "vitashelflauncher.h"
 #include "ui_presentation.h"
+#include "vita_stores.h"
 #include "i18n.h"
 #include "savestate_sync.h"
 #include <assert.h>
@@ -532,6 +533,8 @@ static bool settings_ime_active;
 static VpApp app;
 static size_t platform_group_count,visible_count_cache,visible_indexes[256];
 static size_t list_start,grid_start;
+static VpStoreList store_list;
+static size_t store_selection, store_start;
 static VpLibraryModal library_modal=VP_LIBRARY_MODAL_NONE;
 static VpStateScreen state_screen;
 static size_t library_modal_row;

@@ -224,6 +224,23 @@ VpUiRect vp_ui_scrolled_list_row(size_t index, float scroll) {
     return r;
 }
 
+VpUiRect vp_ui_store_row(size_t slot) {
+    VpUiRect r = {64, 170 + (int)slot * 54, 832, 48};
+    return r;
+}
+
+size_t vp_ui_store_start(size_t selected, size_t count, size_t start) {
+    if (selected < start) start = selected;
+    if (selected >= start + VP_UI_STORE_PAGE) start = selected - VP_UI_STORE_PAGE + 1;
+    return (size_t)vp_ui_scroll_clamp((float)start, count, VP_UI_STORE_PAGE);
+}
+
+VpUiRect vp_ui_scrolled_store_row(size_t index, float scroll) {
+    VpUiRect r = vp_ui_store_row(0);
+    r.y += (int)lroundf(((float)index - scroll) * 54.f);
+    return r;
+}
+
 size_t vp_ui_grid_rows(size_t count) {
     return (count+VP_UI_GRID_COLUMNS-1)/VP_UI_GRID_COLUMNS;
 }
@@ -571,6 +588,13 @@ int vp_ui_touch_list_slot(int x, int y) {
     int slot;
     for (slot = 0; slot < VP_UI_LIST_PAGE; slot++)
         if (inside(vp_ui_list_row((size_t)slot),x,y)) return slot;
+    return -1;
+}
+
+int vp_ui_touch_store_slot(int x, int y) {
+    int slot;
+    for (slot = 0; slot < VP_UI_STORE_PAGE; slot++)
+        if (inside(vp_ui_store_row((size_t)slot),x,y)) return slot;
     return -1;
 }
 

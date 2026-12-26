@@ -18,6 +18,7 @@ PREFIX = r"""
 #include "library_preferences.h"
 #include "vita_titles.h"
 #include "ui_presentation.h"
+#include "vita_stores.h"
 #include "i18n.h"
 #include "savestate_sync.h"
 #include <assert.h>
@@ -81,6 +82,8 @@ static bool save_romm_config(void) { config_saves++; return true; }
 static bool start_next_download(void) { return false; }
 static bool settings_ime_active;
 static size_t list_start,grid_start;
+static VpStoreList store_list;
+static size_t store_selection, store_start;
 static int vp_ui_touch_platform(int x,int y) { (void)x;(void)y;return -1; }
 static float library_modal_progress(void) { return 1.f; }
 #define VP_UI_SOUND_TAB 50
@@ -412,7 +415,7 @@ class LibraryStateTests(unittest.TestCase):
         touch = SOURCE[start:end] + "return 0;\n}\n"
         cls.binary = cls.directory / "library-state"
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-Iinclude", "-Isrc/vita",
-                        "-x", "c", "-", "src/core/vitashelflauncher.c", "src/core/vita_titles.c", "src/vita/rom_folders.c",
+                        "-x", "c", "-", "src/core/vitashelflauncher.c", "src/core/vita_titles.c", "src/core/vita_stores.c", "src/vita/rom_folders.c",
                          "src/core/library_preferences.c", "src/vita/ui_presentation.c", "src/core/i18n.c",
                          "src/core/savestates.c", "src/vita/savestate_session.c",
                     "-lm", "-o", str(cls.binary)],

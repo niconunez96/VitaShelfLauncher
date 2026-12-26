@@ -5,6 +5,7 @@
 #include "ui_text.h"
 #include "ui_presentation.h"
 #include "integrations.h"
+#include "vita_stores.h"
 #include "savestate_sync.h"
 #include "updater.h"
 
@@ -30,6 +31,10 @@ typedef struct {
     float library_modal_progress;
     const VpStateScreen *states;
     vita2d_texture *state_previews[VP_STATE_SLOTS+1];
+    const VpStoreList *stores;
+    size_t store_selection;
+    float store_scroll;
+    vita2d_texture *store_icons[VP_MAX_KNOWN_STORES];
     int settings_section, settings_field;
     bool settings_detail, settings_integration_open;
     int settings_integration;

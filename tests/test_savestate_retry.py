@@ -48,7 +48,7 @@ static int folder_system=-1;
 static size_t missing_count;
 static VpBrowser browser;
 static VpFolders folders;
-static bool catalog_view_cache_dirty,cover_cache_dirty;
+static bool catalog_view_cache_dirty,cover_cache_dirty,stores_dirty;
 static char catalog_server[VP_URL],catalog_synced_at[VP_TEXT];
 static size_t catalog_omitted;
 static unsigned long long now;

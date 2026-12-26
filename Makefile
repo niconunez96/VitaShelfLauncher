@@ -1,11 +1,11 @@
 CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude
-CORE = src/core/vitashelflauncher.c src/core/vita_titles.c src/core/integrations.c src/core/library_preferences.c src/core/image_batch.c
+CORE = src/core/vitashelflauncher.c src/core/vita_titles.c src/core/vita_stores.c src/core/integrations.c src/core/library_preferences.c src/core/image_batch.c
 TEST = build/test_core
 
-.PHONY: test test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
+.PHONY: test test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-vita-stores test-ui test-vita-lifecycle test-assets test-renderer test-release-automation clean
 
-test: $(TEST) test-update test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-ui test-vita-lifecycle test-release-automation test-savestates
+test: $(TEST) test-update test-image-batch test-i18n test-preferences test-integrations test-image-service-auth test-local-library test-vita-stores test-ui test-vita-lifecycle test-release-automation test-savestates
 	$(TEST)
 
 .PHONY: test-update
@@ -122,6 +122,13 @@ build/test_local_library: src/core/vita_titles.c src/core/vitashelflauncher.c sr
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc/vita src/core/vitashelflauncher.c src/core/vita_titles.c src/vita/local_library.c tests/test_local_library.c -o $@
 
+test-vita-stores: build/test_vita_stores
+	build/test_vita_stores
+
+build/test_vita_stores: src/core/vitashelflauncher.c src/core/vita_titles.c src/core/vita_stores.c include/vita_stores.h tests/test_vita_stores.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) src/core/vitashelflauncher.c src/core/vita_titles.c src/core/vita_stores.c tests/test_vita_stores.c -o $@
+
 test-release-automation:
 	python3 tests/test_release_automation.py
 
@@ -167,9 +174,9 @@ test-assets:
 test-renderer: build/test_renderer
 	build/test_renderer
 
-build/test_renderer: src/vita/ui_renderer.c src/vita/ui_renderer.h src/vita/ui_presentation.c src/vita/ui_presentation.h src/vita/ui_text.c src/vita/ui_text.h src/vita/ui_backdrop.c src/vita/ui_backdrop.h src/vita/savestate_session.c src/vita/savestate_sync.h src/core/vitashelflauncher.c src/core/savestates.c include/savestates.h src/core/i18n.c tests/preview_renderer.c tests/ui_stubs/vita2d.h tests/ui_stubs/psp2/io/fcntl.h tests/ui_stubs/psp2/kernel/processmgr.h include/vitashelflauncher.h
+build/test_renderer: src/vita/ui_renderer.c src/vita/ui_renderer.h src/vita/ui_presentation.c src/vita/ui_presentation.h src/vita/ui_text.c src/vita/ui_text.h src/vita/ui_backdrop.c src/vita/ui_backdrop.h src/vita/savestate_session.c src/vita/savestate_sync.h src/core/vitashelflauncher.c src/core/vita_stores.c src/core/vita_titles.c include/vita_stores.h src/core/savestates.c include/savestates.h src/core/i18n.c tests/preview_renderer.c tests/ui_stubs/vita2d.h tests/ui_stubs/psp2/io/fcntl.h tests/ui_stubs/psp2/kernel/processmgr.h include/vitashelflauncher.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -DVP_UI_TESTING -Isrc/vita -Itests/ui_stubs $$(pkg-config --cflags cairo freetype2 libpng) src/core/vitashelflauncher.c src/core/savestates.c src/core/i18n.c src/vita/savestate_session.c src/vita/ui_presentation.c src/vita/ui_text.c src/vita/ui_backdrop.c src/vita/ui_renderer.c tests/preview_renderer.c $$(pkg-config --libs cairo freetype2 libpng) -lm -pthread -o $@
+	$(CC) $(CFLAGS) -DVP_UI_TESTING -Isrc/vita -Itests/ui_stubs $$(pkg-config --cflags cairo freetype2 libpng) src/core/vitashelflauncher.c src/core/vita_stores.c src/core/vita_titles.c src/core/savestates.c src/core/i18n.c src/vita/savestate_session.c src/vita/ui_presentation.c src/vita/ui_text.c src/vita/ui_backdrop.c src/vita/ui_renderer.c tests/preview_renderer.c $$(pkg-config --libs cairo freetype2 libpng) -lm -pthread -o $@
 
 $(TEST): $(CORE) tests/test_core.c include/vitashelflauncher.h
 	@mkdir -p build

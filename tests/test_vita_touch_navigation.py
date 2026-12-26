@@ -56,6 +56,7 @@ class VitaTouchNavigationTests(unittest.TestCase):
         handlers = MAIN[MAIN.index("static int touch_coordinate_x("):MAIN.index("static void handle_app_events(")]
         prefix = r'''
 #include "ui_presentation.h"
+#include "vita_stores.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -69,6 +70,8 @@ class VitaTouchNavigationTests(unittest.TestCase):
 typedef struct { int reportNum; struct { int x,y; } report[2]; } SceTouchData;
 static VpApp app;
 static size_t platform_group_count,visible_count_cache,visible_indexes[VP_MAX_ITEMS];
+static VpStoreList store_list;
+static size_t store_selection,store_start,store_selected;
 static unsigned long long now=1000000;
 static float origin;
 static int taps,sounds;
@@ -209,7 +212,26 @@ int main(void) {
     assert(touch_gesture.position==5);
     sample(0,0,0);
     assert(app.selected_platform==7 && !taps && sounds==1);
-    puts("Grid/list content-only scrolling, multi-item carousel, taps, boundaries and cancellation: PASS");
+
+    vp_app_init(&app);
+    app.active_screen=VP_SCREEN_STORES; app.active_view=VP_VIEW_CAROUSEL;
+    memset(&store_list,0,sizeof(store_list));
+    store_list.count=12; store_selection=0; store_start=0; store_selected=VP_MAX_KNOWN_STORES;
+    memset(&touch_gesture,0,sizeof(touch_gesture));
+    taps=sounds=0;
+    assert(!touch_drag_allowed(800,200,VP_TOUCH_AXIS_VERTICAL)); /* heading */
+    assert(!touch_drag_allowed(2000,600,VP_TOUCH_AXIS_VERTICAL)); /* outside container */
+    assert(!touch_drag_allowed(800,600,VP_TOUCH_AXIS_HORIZONTAL));
+    assert(touch_drag_allowed(800,600,VP_TOUCH_AXIS_VERTICAL));
+    sample(200,400,1); sample(200,130,1);
+    assert(touch_gesture.dragging && touch_gesture.position==5);
+    sample(0,0,0);
+    assert(store_start==5 && !taps && sounds==0);
+    now+=180000; touch_scroll_tick(&touch_gesture,now);
+    assert(!touch_gesture.settling && touch_gesture.position==5);
+    sample(200,400,1); sample(200,130,1); sample(0,0,0);
+    assert(store_start==6 && !taps); /* clamped to the last full page */
+    puts("Grid/list/stores content-only scrolling, multi-item carousel, taps, boundaries and cancellation: PASS");
 }
 '''
         with tempfile.TemporaryDirectory(prefix="vitashelf-touch-") as temporary:
